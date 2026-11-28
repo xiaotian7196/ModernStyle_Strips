@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+dist-ssr/
+*.local
+
+# editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# local screenshot workspace (curated shots live in docs/screenshots)
+shots/
+
+# tooling scratch
+.dsh-acl-recovery/
+
+# local simulator navdata (proprietary, not used by app)
+Custom Data/
+
+tsconfig.tsbuildinfo

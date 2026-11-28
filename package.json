@@ -1,0 +1,28 @@
+{
+  "name": "modern-strips",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Live VATSIM airport surface flight progress strips",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "sync:us-airports": "node scripts/sync-us-atc-airports.mjs",
+    "verify": "node scripts/verify.mjs",
+    "capture": "node scripts/capture.mjs"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.5.0",
+    "playwright-core": "^1.65.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
