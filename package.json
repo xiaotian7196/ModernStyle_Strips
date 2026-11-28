@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "sync:us-airports": "node scripts/sync-us-atc-airports.mjs",
     "verify": "node scripts/verify.mjs",
-    "capture": "node scripts/capture.mjs"
+    "capture": "node scripts/capture.mjs",
+    "deploy:pages": "pnpm build && node scripts/deploy-gh-pages.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",
