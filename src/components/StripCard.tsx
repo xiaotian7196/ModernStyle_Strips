@@ -3,12 +3,16 @@ import type { MouseEvent, PointerEvent } from 'react';
 import type { AnnotationKey, FullStrip } from '../types';
 import { NUMPAD_ORDER } from '../types';
 import { formatHhmm, truncateWithStars } from '../lib/format';
+import { RunwayPicker } from './RunwayPicker';
 
 interface AnnotationBoxProps {
   label: AnnotationKey;
   value: string;
   wide?: boolean;
   editing: boolean;
+  runways?: readonly string[];
+  airportIcao?: string;
+  callsign?: string;
   onClick: () => void;
   onChange: (value: string) => void;
   onDone: () => void;
@@ -20,33 +24,50 @@ function AnnotationBox({
   value,
   wide,
   editing,
+  runways,
+  airportIcao,
+  callsign,
   onClick,
   onChange,
   onDone,
   onCancel,
 }: AnnotationBoxProps) {
+  const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const isRunwayBox = label === '12' && Boolean(runways?.length);
 
   useEffect(() => {
-    if (!editing) return;
+    if (!editing || isRunwayBox) return;
     const input = inputRef.current;
     if (!input) return;
     input.focus();
     input.select();
-  }, [editing]);
+  }, [editing, isRunwayBox]);
+
+  const anchorRect = editing && isRunwayBox ? boxRef.current?.getBoundingClientRect() ?? null : null;
 
   return (
     <div
+      ref={boxRef}
       className={[
         'anno',
         wide ? 'anno--wide' : '',
+        isRunwayBox ? 'anno--runway' : '',
         editing ? 'is-editing' : '',
         value ? 'has-value' : '',
       ]
         .filter(Boolean)
         .join(' ')}
       data-anno={label}
-      title={value ? `${label}: ${value}` : `Box ${label}`}
+      title={
+        isRunwayBox
+          ? value
+            ? `Box 12 · DEP RWY ${value} (Click to change)`
+            : `Box 12 · Select DEP RWY (${airportIcao || ''})`
+          : value
+            ? `${label}: ${value}`
+            : `Box ${label}`
+      }
       onPointerDown={(event) => {
         // Annotation editing must never start a strip drag.
         event.stopPropagation();
@@ -57,7 +78,7 @@ function AnnotationBox({
       }}
     >
       <span className="anno__label">{label}</span>
-      {editing ? (
+      {editing && !isRunwayBox ? (
         <input
           ref={inputRef}
           className="anno__input"
@@ -84,6 +105,17 @@ function AnnotationBox({
       ) : (
         <span className="anno__value">{value}</span>
       )}
+      {anchorRect && runways && (
+        <RunwayPicker
+          anchorRect={anchorRect}
+          icao={airportIcao || ''}
+          callsign={callsign || ''}
+          runways={runways}
+          value={value}
+          onSelect={(runway) => onChange(runway)}
+          onClose={onDone}
+        />
+      )}
     </div>
   );
 }
@@ -92,6 +124,7 @@ interface Props {
   strip: FullStrip;
   selected: boolean;
   editingKey: AnnotationKey | null;
+  runways?: readonly string[];
   onSelect: (event: MouseEvent) => void;
   onContext: (event: MouseEvent) => void;
   onPointerDown: (event: PointerEvent) => void;
@@ -105,6 +138,7 @@ export function StripCard({
   strip,
   selected,
   editingKey,
+  runways,
   onSelect,
   onContext,
   onPointerDown,
@@ -127,6 +161,9 @@ export function StripCard({
       wide={wide}
       value={annotations[key]}
       editing={editingKey === key}
+      runways={key === '12' ? runways : undefined}
+      airportIcao={data.facilityId || data.departureAirport}
+      callsign={data.callsign}
       onClick={() => onAnnotationClick(key)}
       onChange={(value) => onAnnotationChange(key, value)}
       onDone={onAnnotationDone}

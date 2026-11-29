@@ -259,6 +259,18 @@ const run = async () => {
   await page.keyboard.press('Enter');
   check('annotation editing works', (await dal.locator('.anno[data-anno="10"]').innerText()).includes('TAXI'));
 
+  await dal.locator('.anno[data-anno="12"]').click();
+  await page.waitForSelector('.rwy-picker');
+  const kbosRunways = await page.locator('.rwy-picker__btn').allInnerTexts();
+  check(
+    'Box 12 opens airport runway picker with KBOS runways',
+    kbosRunways.includes('04R') && kbosRunways.includes('22R') && kbosRunways.includes('33L'),
+    kbosRunways.join(','),
+  );
+  await page.screenshot({ path: 'shots/30-rwy-picker.png' });
+  await page.locator('.rwy-picker__btn', { hasText: '22R' }).click();
+  check('selecting departure runway updates Box 12', (await dal.locator('.anno[data-anno="12"]').innerText()).includes('22R'));
+
   feed.pilots = feed.pilots.filter((candidate) => candidate.callsign !== 'AAL456');
   feed.pilots.push(pilot('CPA321', 1007, 42.366, -71.004, 19, 8, flightPlan('KBOS', 'KORD', 'CRJ9')));
   feed.general.update_timestamp = new Date(Date.now() + 2000).toISOString();
@@ -268,6 +280,7 @@ const run = async () => {
   check('refresh removes departed surface aircraft', (await page.locator('.strip', { hasText: 'AAL456' }).count()) === 0);
   check('refresh adds new surface aircraft', (await page.locator('.strip', { hasText: 'CPA321' }).count()) === 1);
   check('refresh preserves local annotations', (await dal.locator('.anno[data-anno="10"]').innerText()).includes('TAXI'));
+  check('refresh preserves Box 12 departure runway', (await dal.locator('.anno[data-anno="12"]').innerText()).includes('22R'));
 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.waitForSelector('[aria-label="Settings"]');
@@ -327,6 +340,20 @@ const run = async () => {
   );
   check('airport switching loads its own traffic', (await page.locator('.strip__callsign').innerText()) === 'SWA100');
   check('high-elevation U.S. airport traffic is included', (await page.locator('.strip', { hasText: 'SWA100' }).count()) === 1);
+  await page.locator('.strip', { hasText: 'SWA100' }).locator('.anno[data-anno="12"]').click();
+  await page.waitForSelector('.rwy-picker');
+  const kmhtRunways = await page.locator('.rwy-picker__btn').allInnerTexts();
+  check(
+    'Box 12 loads runways for switched airport KMHT',
+    kmhtRunways.join(',') === '06,17,24,35',
+    kmhtRunways.join(','),
+  );
+  await page.keyboard.type('35/B');
+  await page.keyboard.press('Enter');
+  check(
+    'Box 12 supports direct keyboard runway entry',
+    (await page.locator('.strip', { hasText: 'SWA100' }).locator('.anno[data-anno="12"]').innerText()).includes('35/B'),
+  );
 
   await page.locator('.facility-chip').click();
   await page.getByRole('button', { name: 'FULL AIRPORT LIST' }).click();

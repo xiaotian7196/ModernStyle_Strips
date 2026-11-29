@@ -1,8 +1,12 @@
 import type { FlightPlan, VatsimAircraftData, VatsimFlightPlanData } from '../types';
 import { US_ATC_AIRPORTS } from '../data/usAtcAirports';
 import type { UsAtcRole } from '../data/usAtcAirports';
+import { US_AIRPORT_RUNWAYS } from '../data/usAirportRunways';
 
 export type { UsAtcRole };
+
+export const getAirportRunways = (icao: string): readonly string[] =>
+  US_AIRPORT_RUNWAYS[icao.toUpperCase()] ?? [];
 
 export const VATSIM_DATA_URL = 'https://data.vatsim.net/v3/vatsim-data.json';
 export const VATSPY_DATA_URL = 'https://raw.githubusercontent.com/vatsimnetwork/vatspy-data-project/master/VATSpy.dat';

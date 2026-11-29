@@ -1092,6 +1092,165 @@ kbd {
   border-color: var(--pink);
 }
 
+.anno--runway {
+  cursor: pointer;
+}
+
+.anno--runway .anno__value {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.rwy-picker {
+  position: fixed;
+  z-index: 1600;
+  width: 224px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-hard);
+}
+
+.rwy-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+.rwy-picker__head strong {
+  color: var(--text);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+
+.rwy-picker__form {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.rwy-picker__input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  outline: none;
+}
+
+.rwy-picker__input:focus {
+  border-color: var(--pink);
+}
+
+.rwy-picker__submit {
+  flex: none;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--text);
+  background: var(--text);
+  color: var(--bg);
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.rwy-picker__submit:hover {
+  background: var(--pink);
+  border-color: var(--pink);
+  color: #fff;
+}
+
+.rwy-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.rwy-picker__btn {
+  height: 28px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.rwy-picker__btn:hover {
+  border-color: var(--pink);
+  background: var(--surface-raised);
+}
+
+.rwy-picker__btn.is-match {
+  border-color: var(--pink);
+}
+
+.rwy-picker__btn.is-active {
+  background: var(--pink);
+  border-color: var(--pink);
+  color: #fff;
+}
+
+.rwy-picker__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.rwy-picker__clear {
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.rwy-picker__clear:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.rwy-picker__clear:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.rwy-picker__hint {
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
 .anno.is-editing {
   border-color: var(--pink);
   background: #fff;

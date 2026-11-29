@@ -4,6 +4,7 @@ import type { AnnotationKey, Bay, EditingTarget, Facility, Item } from '../types
 import { isFullStrip, isHalfStrip, isSeparator } from '../types';
 import type { DragState } from '../hooks/useDragController';
 import type { VatsimStatus } from '../hooks/useVatsimNetwork';
+import { getAirportRunways } from '../lib/vatsim';
 import { StripCard } from './StripCard';
 import { HalfStripCard } from './HalfStripCard';
 import { SeparatorRow } from './SeparatorRow';
@@ -113,6 +114,8 @@ export function BayBoard({
     [visibleRacks],
   );
 
+  const airportRunways = useMemo(() => getAirportRunways(facility.id), [facility.id]);
+
   const rackNumber = Math.max(1, facility.bays.filter((candidate) => !candidate.external).indexOf(bay) + 1);
 
   const renderItem = (item: Item): ReactNode => {
@@ -123,6 +126,7 @@ export function BayBoard({
           strip={item}
           selected={selectedId === item.id}
           editingKey={editing?.itemId === item.id ? editing.key : null}
+          runways={airportRunways}
           onSelect={(event) => onSelectItem(event, item)}
           onContext={(event) => onItemContext(event, item)}
           onPointerDown={(event) => onItemPointerDown(event, item)}
