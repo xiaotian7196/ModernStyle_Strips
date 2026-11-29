@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { KmemDepartureCheck } from '../lib/kmem';
 
 interface Props {
   anchorRect: DOMRect;
@@ -7,7 +8,10 @@ interface Props {
   callsign: string;
   runways: readonly string[];
   value: string;
+  kmemCheck?: KmemDepartureCheck;
+  runwayManual?: boolean;
   onSelect: (runway: string) => void;
+  onResetAuto?: () => void;
   onClose: () => void;
 }
 
@@ -17,7 +21,10 @@ export function RunwayPicker({
   callsign,
   runways,
   value,
+  kmemCheck,
+  runwayManual,
   onSelect,
+  onResetAuto,
   onClose,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
@@ -100,6 +107,26 @@ export function RunwayPicker({
         {callsign && <strong>{callsign}</strong>}
       </div>
 
+      {kmemCheck?.applicable && kmemCheck.assignedRunway && (
+        <div className="rwy-picker__sop">
+          <div className="rwy-picker__sop-row">
+            <span>SOP ASSIGN</span>
+            <strong>
+              RWY {kmemCheck.assignedRunway}
+              {kmemCheck.side ? ` · ${kmemCheck.side}` : ''}
+              {kmemCheck.gateGroup ? ` (${kmemCheck.gateGroup})` : ''}
+            </strong>
+          </div>
+          <div className="rwy-picker__sop-meta">
+            {kmemCheck.initialHeading && <span>HDG {kmemCheck.initialHeading}</span>}
+            <span>INIT {kmemCheck.initialAltitudeFt}FT</span>
+            {kmemCheck.eligibleRunways.length > 1 && (
+              <span>3-1-1: {kmemCheck.eligibleRunways.join('/')}</span>
+            )}
+          </div>
+        </div>
+      )}
+
       <form
         className="rwy-picker__form"
         onSubmit={(event) => {
@@ -132,6 +159,12 @@ export function RunwayPicker({
         {runways.map((runway) => {
           const active = current === runway;
           const matched = Boolean(needle) && runway.includes(needle) && !active;
+          const isSopPrimary = Boolean(kmemCheck?.applicable && kmemCheck.assignedRunway === runway);
+          const isSopEligible = Boolean(
+            kmemCheck?.applicable &&
+              !isSopPrimary &&
+              kmemCheck.eligibleRunways.includes(runway),
+          );
           return (
             <button
               type="button"
@@ -142,9 +175,18 @@ export function RunwayPicker({
                 'rwy-picker__btn',
                 active ? 'is-active' : '',
                 matched ? 'is-match' : '',
+                isSopPrimary ? 'is-recommended' : '',
+                isSopEligible ? 'is-eligible' : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
+              title={
+                isSopPrimary
+                  ? `KMEM SOP 推荐离场跑道 (${kmemCheck?.side ?? ''} / ${kmemCheck?.flow.toUpperCase() ?? ''})`
+                  : isSopEligible
+                    ? 'KMEM SOP 3-1-1.b 高流量可用跑道'
+                    : undefined
+              }
               onClick={() => {
                 onSelect(runway);
                 onClose();
@@ -157,17 +199,31 @@ export function RunwayPicker({
       </div>
 
       <div className="rwy-picker__foot">
-        <button
-          type="button"
-          className="rwy-picker__clear"
-          disabled={!current && !needle}
-          onClick={() => {
-            onSelect('');
-            onClose();
-          }}
-        >
-          CLEAR
-        </button>
+        <div className="rwy-picker__foot-actions">
+          <button
+            type="button"
+            className="rwy-picker__clear"
+            disabled={!current && !needle}
+            onClick={() => {
+              onSelect('');
+              onClose();
+            }}
+          >
+            CLEAR
+          </button>
+          {kmemCheck?.applicable && kmemCheck.assignedRunway && onResetAuto && (runwayManual || current !== kmemCheck.assignedRunway) && (
+            <button
+              type="button"
+              className="rwy-picker__auto"
+              onClick={() => {
+                onResetAuto();
+                onClose();
+              }}
+            >
+              AUTO {kmemCheck.assignedRunway}
+            </button>
+          )}
+        </div>
         <span className="rwy-picker__hint">ENTER / CLICK · ESC</span>
       </div>
     </div>,

@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { Facility, FlightPlan } from '../types';
 import type { VatsimStatus } from '../hooks/useVatsimNetwork';
+import type { KmemDepartureCheck } from '../lib/kmem';
 
 interface Props {
   facility: Facility;
   plans: FlightPlan[];
+  kmemChecks?: ReadonlyMap<string, KmemDepartureCheck>;
   status: VatsimStatus;
   updatedAt: string | null;
   connectedClients: number;
@@ -25,6 +27,7 @@ const formatTime = (value: string | null): string => {
 export function FlightDataPanel({
   facility,
   plans,
+  kmemChecks,
   status,
   updatedAt,
   connectedClients,
@@ -104,6 +107,7 @@ export function FlightDataPanel({
           {visiblePlans.map((plan) => {
             const source = plan.vatsim;
             const filed = source?.flight_plan ?? null;
+            const kmemCheck = kmemChecks?.get(plan.id);
             return (
               <li key={plan.id}>
                 <div className="plan-row">
@@ -112,6 +116,14 @@ export function FlightDataPanel({
                     <span className={`pill pill--${plan.kind}`}>
                       {plan.kind === 'departure' ? 'DEP' : 'ARR'}
                     </span>
+                    {kmemCheck?.applicable && kmemCheck.assignedRunway && (
+                      <span className="pill pill--rwy">RWY {kmemCheck.assignedRunway}</span>
+                    )}
+                    {kmemCheck?.applicable && kmemCheck.primaryBadge && (
+                      <span className={`pill pill--kmem-${kmemCheck.highestSeverity ?? 'warn'}`}>
+                        {kmemCheck.primaryBadge}
+                      </span>
+                    )}
                     {plan.revision > 0 && <span className="plan-row__rev">R{plan.revision}</span>}
                     <span className={`plan-row__link ${plan.connected ? 'is-up' : 'is-down'}`}>
                       {plan.connected ? '● LIVE' : '○ STALE'}
@@ -153,6 +165,31 @@ export function FlightDataPanel({
                         <div><dt>REVISION ID</dt><dd>{filed?.revision_id ?? '—'}</dd></div>
                         <div><dt>ROUTE</dt><dd>{filed?.route || '—'}</dd></div>
                         <div><dt>REMARKS</dt><dd>{filed?.remarks || '—'}</dd></div>
+                        {kmemCheck?.applicable && (
+                          <>
+                            <div>
+                              <dt>KMEM SOP RWY</dt>
+                              <dd>
+                                {kmemCheck.assignedRunway ?? '—'}
+                                {kmemCheck.eligibleRunways.length > 1 ? ` (${kmemCheck.eligibleRunways.join('/')})` : ''}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>KMEM INIT HDG / ALT</dt>
+                              <dd>
+                                {kmemCheck.initialHeading ?? '—'} · {kmemCheck.initialAltitudeFt} FT
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>KMEM ROUTE CHECK</dt>
+                              <dd>
+                                {kmemCheck.issues.length
+                                  ? kmemCheck.issues.map((issue) => `${issue.code}: ${issue.title}`).join(' / ')
+                                  : 'OK'}
+                              </dd>
+                            </div>
+                          </>
+                        )}
                       </dl>
                     </details>
                   )}

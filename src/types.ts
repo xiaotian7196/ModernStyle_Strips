@@ -191,6 +191,8 @@ export interface FullStrip extends ItemBase {
   data: StripSnapshot;
   annotations: Annotations;
   disconnected: boolean;
+  /** True when the controller manually chose/cleared Box 12 instead of SOP auto-assignment. */
+  runwayManual?: boolean;
 }
 
 export interface HalfStrip extends ItemBase {
@@ -266,6 +268,10 @@ export interface Settings {
   newStripMode: 'balanced' | 'single';
   /** 1-based target rack index when newStripMode === 'single'. */
   newStripRack: number;
+  /** KMEM active flow override: auto (ATIS/METAR) or manual NORTH / SOUTH. */
+  kmemFlowMode: 'auto' | 'north' | 'south';
+  /** KMEM M03 restricted SID window override: auto (0200-0600 LCL), open, or closed. */
+  kmemM03Mode: 'auto' | 'open' | 'closed';
 }
 
 /** What the user is currently typing into, if anything. */

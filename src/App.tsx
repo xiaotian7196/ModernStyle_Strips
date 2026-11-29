@@ -11,7 +11,15 @@ import {
 } from './state/store';
 import { loadState, saveState, clearStoredState, loadLastFacility, saveLastFacility } from './state/persistence';
 import { playSound } from './lib/sound';
-import { createAirportIndex, deriveSurfaceAircraft } from './lib/vatsim';
+import { adaptVatsimAircraft, createAirportIndex, deriveSurfaceAircraft } from './lib/vatsim';
+import {
+  KMEM_ICAO,
+  analyzeKmemDeparture,
+  getKmemM03Window,
+  inputFromPlan,
+  resolveKmemFlow,
+} from './lib/kmem';
+import type { KmemDepartureCheck } from './lib/kmem';
 import { createVatsimFacility } from './data/facilities';
 import { useClock } from './hooks/useClock';
 import { useVatsimAirportInfo, useVatsimMetar, useVatsimNetwork } from './hooks/useVatsimNetwork';
@@ -20,6 +28,7 @@ import type { DragPayload, DropTarget } from './hooks/useDragController';
 import { useStripsKeyboard } from './hooks/useStripsKeyboard';
 import { Header } from './components/Header';
 import { BayBoard } from './components/BayBoard';
+import type { KmemBoardContext } from './components/BayBoard';
 import { PrinterPanel } from './components/PrinterPanel';
 import { FlightDataPanel } from './components/FlightDataPanel';
 import { FacilityPanel } from './components/FacilityPanel';
@@ -85,10 +94,64 @@ export default function App() {
         : [],
     [network.data, selectedAirport, airportIndex, airportInfo.info?.altitude_ft],
   );
+  const isKmem = state.facilityId === KMEM_ICAO;
+  const clockMinuteKey = clock.utc.slice(0, 5);
+  const kmemFlowResolution = useMemo(
+    () =>
+      isKmem
+        ? resolveKmemFlow(state.settings.kmemFlowMode, metar.raw, network.data?.atis)
+        : null,
+    [isKmem, state.settings.kmemFlowMode, metar.raw, network.data?.atis],
+  );
+  const kmemM03Window = useMemo(
+    () => (isKmem ? getKmemM03Window(state.settings.kmemM03Mode) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isKmem, state.settings.kmemM03Mode, clockMinuteKey],
+  );
+  const kmemAutoRunways = useMemo<Record<string, string> | undefined>(() => {
+    if (!isKmem || !kmemFlowResolution || !kmemM03Window || !selectedAirport) return undefined;
+    const map: Record<string, string> = {};
+    for (const surface of surfaceAircraft) {
+      const plan = adaptVatsimAircraft(surface, selectedAirport, airportInfo.info?.altitude_ft ?? null);
+      const check = analyzeKmemDeparture(
+        inputFromPlan(plan),
+        kmemFlowResolution.flow,
+        kmemM03Window,
+        airportIndex.byId,
+      );
+      if (check.applicable && check.assignedRunway) {
+        map[plan.id] = check.assignedRunway;
+      }
+    }
+    return map;
+  }, [
+    isKmem,
+    kmemFlowResolution,
+    kmemM03Window,
+    selectedAirport,
+    surfaceAircraft,
+    airportInfo.info?.altitude_ft,
+    airportIndex.byId,
+  ]);
+  const kmemChecksByPlanId = useMemo<ReadonlyMap<string, KmemDepartureCheck> | undefined>(() => {
+    if (!isKmem || !kmemFlowResolution || !kmemM03Window) return undefined;
+    const map = new Map<string, KmemDepartureCheck>();
+    for (const plan of state.flightPlans) {
+      const check = analyzeKmemDeparture(
+        inputFromPlan(plan),
+        kmemFlowResolution.flow,
+        kmemM03Window,
+        airportIndex.byId,
+      );
+      if (check.applicable) map.set(plan.id, check);
+    }
+    return map;
+  }, [isKmem, kmemFlowResolution, kmemM03Window, state.flightPlans, airportIndex.byId]);
+
   const vatsimSyncKey =
     network.data && selectedAirport
-      ? `${selectedAirport.icao}:${network.data.general.update_timestamp}:${airportInfo.info?.altitude_ft ?? 'unknown'}:${surfaceAircraft
-          .map(({ pilot }) => `${pilot.cid}-${pilot.callsign}`)
+      ? `${selectedAirport.icao}:${network.data.general.update_timestamp}:${airportInfo.info?.altitude_ft ?? 'unknown'}:${isKmem ? kmemFlowResolution?.flow ?? 'north' : ''}:${surfaceAircraft
+          .map(({ pilot }) => `${pilot.cid}-${pilot.callsign}-${pilot.flight_plan?.route ?? ''}`)
           .join(',')}`
       : null;
 
@@ -187,6 +250,7 @@ export default function App() {
       airportAltitudeFt: airportInfo.info?.altitude_ft ?? null,
       aircraft: surfaceAircraft,
       syncKey: vatsimSyncKey,
+      autoRunways: kmemAutoRunways,
     });
   }, [
     vatsimSyncKey,
@@ -195,6 +259,7 @@ export default function App() {
     airportInfo.info?.altitude_ft,
     surfaceAircraft,
     state.facilities,
+    kmemAutoRunways,
   ]);
 
   useEffect(() => {
@@ -606,6 +671,52 @@ export default function App() {
     onEditStart: () => sound('click'),
   });
 
+  const kmemBoardContext = useMemo<KmemBoardContext | undefined>(() => {
+    if (!isKmem || !kmemFlowResolution || !kmemM03Window || !kmemChecksByPlanId) return undefined;
+    return {
+      flowResolution: kmemFlowResolution,
+      flowMode: state.settings.kmemFlowMode,
+      m03Window: kmemM03Window,
+      checksByPlanId: kmemChecksByPlanId,
+      onFlowModeChange: (mode) => {
+        dispatch({ type: 'SET_SETTINGS', patch: { kmemFlowMode: mode } });
+        sound('click');
+        notify(`KMEM FLOW / ${mode.toUpperCase()}`);
+      },
+      onM03ModeChange: (mode) => {
+        dispatch({ type: 'SET_SETTINGS', patch: { kmemM03Mode: mode } });
+        sound('click');
+        notify(
+          mode === 'open'
+            ? 'KMEM M03 / APPROVED (NIGHT SIDS OPEN)'
+            : mode === 'closed'
+              ? 'KMEM M03 / RESTRICTED'
+              : 'KMEM M03 / AUTO (0200-0600 LCL)',
+        );
+      },
+      onReassignAllRunways: () => {
+        if (!kmemAutoRunways) return;
+        dispatch({ type: 'APPLY_AUTO_RUNWAYS', autoRunways: kmemAutoRunways, overrideManual: true });
+        sound('click');
+        notify(`KMEM RUNWAYS ASSIGNED (${kmemFlowResolution.flow.toUpperCase()})`);
+      },
+      onResetAutoRunway: (itemId, runway) => {
+        dispatch({ type: 'SET_ANNOTATION', itemId, key: '12', value: runway, runwayManual: false });
+        sound('click');
+        notify(`AUTO RWY ${runway}`);
+      },
+    };
+  }, [
+    isKmem,
+    kmemFlowResolution,
+    kmemM03Window,
+    kmemChecksByPlanId,
+    kmemAutoRunways,
+    state.settings.kmemFlowMode,
+    sound,
+    notify,
+  ]);
+
   /* --------------------------------- render ------------------------------ */
 
   if (!facility || !state.facilityId) {
@@ -671,6 +782,7 @@ export default function App() {
           editing={editing}
           drag={drag}
           live
+          kmem={kmemBoardContext}
           networkStatus={network.status}
           networkUpdatedAt={network.data?.general.update_timestamp ?? null}
           onRefresh={network.refresh}
@@ -719,6 +831,7 @@ export default function App() {
           <FlightDataPanel
             facility={displayFacility ?? facility}
             plans={state.flightPlans}
+            kmemChecks={kmemChecksByPlanId}
             status={network.status}
             updatedAt={network.data?.general.update_timestamp ?? null}
             connectedClients={network.data?.general.connected_clients ?? 0}

@@ -5,9 +5,27 @@ import { isFullStrip, isHalfStrip, isSeparator } from '../types';
 import type { DragState } from '../hooks/useDragController';
 import type { VatsimStatus } from '../hooks/useVatsimNetwork';
 import { getAirportRunways } from '../lib/vatsim';
+import type {
+  KmemDepartureCheck,
+  KmemFlowMode,
+  KmemFlowResolution,
+  KmemM03Mode,
+  KmemM03WindowStatus,
+} from '../lib/kmem';
 import { StripCard } from './StripCard';
 import { HalfStripCard } from './HalfStripCard';
 import { SeparatorRow } from './SeparatorRow';
+
+export interface KmemBoardContext {
+  flowResolution: KmemFlowResolution;
+  flowMode: KmemFlowMode;
+  m03Window: KmemM03WindowStatus;
+  checksByPlanId: ReadonlyMap<string, KmemDepartureCheck>;
+  onFlowModeChange: (mode: KmemFlowMode) => void;
+  onM03ModeChange: (mode: KmemM03Mode) => void;
+  onReassignAllRunways: () => void;
+  onResetAutoRunway: (itemId: string, runway: string) => void;
+}
 
 interface Props {
   bay: Bay;
@@ -16,6 +34,7 @@ interface Props {
   editing: EditingTarget | null;
   drag: DragState | null;
   live?: boolean;
+  kmem?: KmemBoardContext;
   networkStatus: VatsimStatus;
   networkUpdatedAt: string | null;
   onRefresh: () => void;
@@ -64,6 +83,7 @@ export function BayBoard({
   editing,
   drag,
   live = false,
+  kmem,
   networkStatus,
   networkUpdatedAt,
   onRefresh,
@@ -81,10 +101,12 @@ export function BayBoard({
   onEditCancel,
 }: Props) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [alertsOnly, setAlertsOnly] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setSearchQuery('');
+    setAlertsOnly(false);
   }, [facility.id, bay.id]);
 
   const needle = searchQuery.trim().toUpperCase();
@@ -94,15 +116,38 @@ export function BayBoard({
     0,
   );
 
+  const kmemAlertCount = useMemo(() => {
+    if (!kmem) return 0;
+    let count = 0;
+    for (const rack of bay.racks) {
+      for (const item of rack.items) {
+        if (!isFullStrip(item)) continue;
+        const check = kmem.checksByPlanId.get(item.data.flightPlanId);
+        if (check && check.issues.length > 0) count += 1;
+      }
+    }
+    return count;
+  }, [bay.racks, kmem]);
+
+  const activeAlertsFilter = Boolean(kmem && alertsOnly);
+
   const visibleRacks = useMemo(
     () =>
-      needle
+      needle || activeAlertsFilter
         ? bay.racks.map((rack) => ({
             ...rack,
-            items: rack.items.filter((item) => matchesCrewQuery(item, needle)),
+            items: rack.items.filter((item) => {
+              if (needle && !matchesCrewQuery(item, needle)) return false;
+              if (activeAlertsFilter) {
+                if (!isFullStrip(item)) return false;
+                const check = kmem?.checksByPlanId.get(item.data.flightPlanId);
+                return Boolean(check && check.issues.length > 0);
+              }
+              return true;
+            }),
           }))
         : bay.racks,
-    [bay.racks, needle],
+    [bay.racks, needle, activeAlertsFilter, kmem],
   );
 
   const matchCount = useMemo(
@@ -120,6 +165,7 @@ export function BayBoard({
 
   const renderItem = (item: Item): ReactNode => {
     if (isFullStrip(item)) {
+      const kmemCheck = kmem?.checksByPlanId.get(item.data.flightPlanId);
       return (
         <StripCard
           key={item.id}
@@ -127,6 +173,12 @@ export function BayBoard({
           selected={selectedId === item.id}
           editingKey={editing?.itemId === item.id ? editing.key : null}
           runways={airportRunways}
+          kmemCheck={kmemCheck}
+          onResetAutoRunway={
+            kmem && kmemCheck?.assignedRunway
+              ? () => kmem.onResetAutoRunway(item.id, kmemCheck.assignedRunway!)
+              : undefined
+          }
           onSelect={(event) => onSelectItem(event, item)}
           onContext={(event) => onItemContext(event, item)}
           onPointerDown={(event) => onItemPointerDown(event, item)}
@@ -176,7 +228,8 @@ export function BayBoard({
   };
 
   return (
-    <section className="bay">
+    <section className={['bay', kmem ? 'bay--kmem' : ''].filter(Boolean).join(' ')}>
+      <div className="bay__top">
       <header className="bay__head">
         <div className="bay__head-main">
           <span className="bay__index">BAY {String(rackNumber).padStart(2, '0')}</span>
@@ -250,6 +303,98 @@ export function BayBoard({
         </div>
       </header>
 
+      {kmem && (
+        <div className="kmem-bar" role="region" aria-label="KMEM SOP departure controls">
+          <div className="kmem-bar__group">
+            <span className="kmem-bar__label">KMEM SOP FLOW</span>
+            <div className="kmem-bar__seg" role="group" aria-label="KMEM active runway flow">
+              <button
+                type="button"
+                className={kmem.flowMode === 'auto' ? 'is-active' : ''}
+                onClick={() => kmem.onFlowModeChange('auto')}
+                title="自动根据 KMEM ATIS / METAR 风向决定北向或南向运行（静风默认 NORTH）"
+              >
+                AUTO
+              </button>
+              <button
+                type="button"
+                className={kmem.flowMode === 'north' ? 'is-active' : ''}
+                onClick={() => kmem.onFlowModeChange('north')}
+                title="SOP 4-1-4.a 北向离场: WEST→36L · EAST→36C"
+              >
+                NORTH (36L·36C)
+              </button>
+              <button
+                type="button"
+                className={kmem.flowMode === 'south' ? 'is-active' : ''}
+                onClick={() => kmem.onFlowModeChange('south')}
+                title="SOP 4-1-4.b 南向离场: WEST→18R · EAST→18C"
+              >
+                SOUTH (18R·18C)
+              </button>
+            </div>
+            <span className="kmem-bar__reason">
+              {kmem.flowResolution.reason} · DEP {kmem.flowResolution.departingRunways.join('/')}
+            </span>
+          </div>
+
+          <div className="kmem-bar__group kmem-bar__group--right">
+            <button
+              type="button"
+              className={[
+                'kmem-bar__pill',
+                kmem.m03Window.nightSidsOpen ? 'is-open' : 'is-restricted',
+              ].join(' ')}
+              onClick={() => {
+                const next: KmemM03Mode =
+                  kmem.m03Window.mode === 'auto'
+                    ? 'open'
+                    : kmem.m03Window.mode === 'open'
+                      ? 'closed'
+                      : 'auto';
+                kmem.onM03ModeChange(next);
+              }}
+              title="SOP 2-1-3.b：夜间 0200-0600 孟菲斯当地时间开放 14 条限制离场程序无需 M03 协调。点击可切换 AUTO / M03 OPEN / M03 REQ"
+            >
+              MEM {kmem.m03Window.localTime} LCL ·{' '}
+              {kmem.m03Window.mode === 'auto'
+                ? kmem.m03Window.nightSidsOpen
+                  ? '0200-0600 OPEN'
+                  : 'M03 REQ'
+                : kmem.m03Window.mode === 'open'
+                  ? 'M03 APPROVED'
+                  : 'M03 LOCKED'}
+            </button>
+
+            <button
+              type="button"
+              className={[
+                'kmem-bar__pill',
+                kmemAlertCount > 0 ? 'is-alert' : 'is-clear',
+                activeAlertsFilter ? 'is-active' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              disabled={kmemAlertCount === 0 && !activeAlertsFilter}
+              onClick={() => setAlertsOnly((current) => !current)}
+              title="筛选存在 KMEM SOP 航路离场提醒的机组"
+            >
+              {kmemAlertCount > 0 ? `${kmemAlertCount} RTE ALERTS` : 'ROUTES OK'}
+            </button>
+
+            <button
+              type="button"
+              className="kmem-bar__action"
+              onClick={kmem.onReassignAllRunways}
+              title="按当前 KMEM SOP 流向与飞行计划重新分配全部离场跑道（重置手动修改）"
+            >
+              RE-ASSIGN RWY
+            </button>
+          </div>
+        </div>
+      )}
+      </div>
+
       <div className="bay__scroll" data-bay-scroll onClick={onBackgroundClick}>
         {live && total === 0 ? (
           <div className="bay__live-empty">
@@ -266,12 +411,23 @@ export function BayBoard({
               REFRESH VATSIM
             </button>
           </div>
-        ) : needle && matchCount === 0 ? (
+        ) : (needle || activeAlertsFilter) && matchCount === 0 ? (
           <div className="bay__live-empty">
             <span className="bay__live-empty-code">{facility.id}</span>
             <h2>NO MATCHING CREW</h2>
-            <p>No strips in {bay.name.toUpperCase()} match &ldquo;{needle}&rdquo;.</p>
-            <button type="button" className="button button--secondary" onClick={() => setSearchQuery('')}>
+            <p>
+              {activeAlertsFilter && !needle
+                ? 'No strips currently have KMEM SOP route alerts.'
+                : `No strips in ${bay.name.toUpperCase()} match “${needle}”.`}
+            </p>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => {
+                setSearchQuery('');
+                setAlertsOnly(false);
+              }}
+            >
               CLEAR SEARCH
             </button>
           </div>

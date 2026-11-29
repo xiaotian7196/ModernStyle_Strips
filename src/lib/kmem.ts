@@ -1,0 +1,1295 @@
+import type { FlightPlan, StripSnapshot, VatsimFlightPlanData } from '../types';
+import type { VatsimAirport, VatsimController } from './vatsim';
+import { distanceNm } from './vatsim';
+
+/* ------------------------------------------------------------------ *
+ * KMEM (Memphis Intl) ATCT SOP V2.2 — Departure Route Check &
+ * Runway Assignment Engine (supplemented with Navigraph CIFP 2611)
+ * ------------------------------------------------------------------ */
+
+export const KMEM_ICAO = 'KMEM';
+const KMEM_LAT = 35.042417;
+const KMEM_LON = -89.976667;
+
+export type KmemFlow = 'north' | 'south';
+export type KmemFlowMode = 'auto' | 'north' | 'south';
+export type KmemM03Mode = 'auto' | 'open' | 'closed';
+export type KmemSector = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST';
+export type KmemSide = 'WEST' | 'EAST';
+export type KmemIssueSeverity = 'error' | 'warn';
+export type KmemM03Rule = 'none' | 'night-window' | 'always';
+
+export interface KmemRouteIssue {
+  code: string;
+  severity: KmemIssueSeverity;
+  title: string;
+  detail: string;
+  sopRef: string;
+}
+
+export interface KmemFlowResolution {
+  flow: KmemFlow;
+  source: 'manual' | 'atis' | 'metar' | 'calm-default';
+  reason: string;
+  departingRunways: readonly [string, string];
+  arrivingRunways: readonly [string, string];
+}
+
+export interface KmemM03WindowStatus {
+  localTime: string;
+  inNightWindow: boolean;
+  nightSidsOpen: boolean;
+  mode: KmemM03Mode;
+}
+
+export interface KmemDepartureCheck {
+  applicable: boolean;
+  flow: KmemFlow;
+  procedureKind: 'rnav-sid' | 'elvis' | 'no-sid' | 'vfr' | 'local' | 'no-fp';
+  filedProcedure: string | null;
+  currentProcedure: string | null;
+  transition: string | null;
+  isTurbojet: boolean;
+  sector: KmemSector | null;
+  side: KmemSide | null;
+  gateGroup: string | null;
+  assignedRunway: string | null;
+  eligibleRunways: readonly string[];
+  initialHeading: string | null;
+  initialAltitudeFt: number;
+  issues: KmemRouteIssue[];
+  highestSeverity: KmemIssueSeverity | null;
+  primaryBadge: string | null;
+}
+
+interface ProcedureSpec {
+  root: string;
+  currentNumber?: number;
+  aliases: readonly string[];
+  enrouteTransition?: string;
+  bearing: number;
+  sector: KmemSector;
+  side: KmemSide;
+  northGroup: 'BEEAL' | 'DLONG' | 'SLONN' | 'JAAXX';
+  northHeading: string;
+  southGroup: 'CHETO' | 'EMIIT' | 'RIBBZ';
+  southHeading: string;
+  m03Rule: KmemM03Rule;
+  minAltitudeFt?: number;
+}
+
+const ELVIS_CURRENT_NUMBER = 4;
+
+/**
+ * All 18 KMEM RNAV SIDs (CIFP 2611 + ZME MEM ATCT SOP V2.2 2-1-3 & 4-1-5).
+ * Includes known SOP spelling variants (NIKIE/NIKEI, CHLDER/CHLDR) and 3-letter codes.
+ */
+const RNAV_SIDS: readonly ProcedureSpec[] = [
+  // WEST — BEEAL (North HDG 330) / EMIIT (South HDG 180) — SOUTH sector
+  {
+    root: 'PIEPE',
+    currentNumber: 6,
+    aliases: [],
+    enrouteTransition: 'IBUFY',
+    bearing: 189,
+    sector: 'SOUTH',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'EMIIT',
+    southHeading: '180',
+    m03Rule: 'none',
+  },
+  {
+    root: 'OLEMS',
+    currentNumber: 6,
+    aliases: ['OMS'],
+    enrouteTransition: 'LEYIK',
+    bearing: 156,
+    sector: 'SOUTH',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'EMIIT',
+    southHeading: '180',
+    m03Rule: 'night-window',
+  },
+  {
+    root: 'BINKY',
+    currentNumber: 6,
+    aliases: ['BNK'],
+    enrouteTransition: 'BASBE',
+    bearing: 217,
+    sector: 'SOUTH',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'EMIIT',
+    southHeading: '180',
+    m03Rule: 'night-window',
+  },
+  {
+    root: 'AUTMN',
+    currentNumber: 6,
+    aliases: ['AUT'],
+    enrouteTransition: 'LUVEC',
+    bearing: 231,
+    sector: 'SOUTH',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'EMIIT',
+    southHeading: '180',
+    m03Rule: 'night-window',
+  },
+
+  // WEST — BEEAL (North HDG 330) / CHETO (South HDG 200) — WEST sector
+  {
+    root: 'CHLDR',
+    currentNumber: 5,
+    aliases: ['CHLDER'],
+    enrouteTransition: 'ANSWA',
+    bearing: 258,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'none',
+  },
+  {
+    root: 'DUCKZ',
+    currentNumber: 5,
+    aliases: [],
+    enrouteTransition: 'HELAR',
+    bearing: 268,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'none',
+  },
+  {
+    root: 'ZUMIT',
+    currentNumber: 5,
+    aliases: [],
+    enrouteTransition: 'FOXOM',
+    bearing: 282,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'none',
+  },
+  {
+    root: 'NIKEI',
+    currentNumber: 5,
+    aliases: ['NIKIE', 'NKE'],
+    enrouteTransition: 'INAYO',
+    bearing: 302,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'night-window',
+  },
+  {
+    root: 'HOTRD',
+    currentNumber: 5,
+    aliases: ['HRD'],
+    enrouteTransition: 'TOMKE',
+    bearing: 318,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'night-window',
+  },
+
+  // WEST — DLONG (North HDG 350) / CHETO (South HDG 200) — NORTH sector
+  {
+    root: 'GRRIZ',
+    currentNumber: 5,
+    aliases: ['GRZ'],
+    enrouteTransition: 'MIEDZ',
+    bearing: 337,
+    sector: 'NORTH',
+    side: 'WEST',
+    northGroup: 'DLONG',
+    northHeading: '350',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'night-window',
+  },
+  {
+    root: 'JTEEE',
+    currentNumber: 5,
+    aliases: [],
+    enrouteTransition: 'ODATE',
+    bearing: 355,
+    sector: 'NORTH',
+    side: 'WEST',
+    northGroup: 'DLONG',
+    northHeading: '350',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'none',
+  },
+
+  // EAST — SLONN (North HDG 015) / RIBBZ (South HDG 165/160) — NORTH sector
+  {
+    root: 'SELPH',
+    currentNumber: 7,
+    aliases: [],
+    enrouteTransition: 'OHULO',
+    bearing: 11,
+    sector: 'NORTH',
+    side: 'EAST',
+    northGroup: 'SLONN',
+    northHeading: '015',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'CRSON',
+    currentNumber: 7,
+    aliases: [],
+    enrouteTransition: 'HUMMS',
+    bearing: 32,
+    sector: 'NORTH',
+    side: 'EAST',
+    northGroup: 'SLONN',
+    northHeading: '015',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'GENEH',
+    currentNumber: 7,
+    aliases: ['GEN'],
+    enrouteTransition: 'NUYID',
+    bearing: 47,
+    sector: 'NORTH',
+    side: 'EAST',
+    northGroup: 'SLONN',
+    northHeading: '015',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'night-window',
+  },
+
+  // EAST — JAAXX (North HDG 030) / RIBBZ (South HDG 165/160) — EAST sector
+  {
+    root: 'GOETZ',
+    currentNumber: 7,
+    aliases: [],
+    enrouteTransition: 'DIYAB',
+    bearing: 74,
+    sector: 'EAST',
+    side: 'EAST',
+    northGroup: 'JAAXX',
+    northHeading: '030',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'AZONE',
+    currentNumber: 7,
+    aliases: [],
+    enrouteTransition: 'PITEW',
+    bearing: 91,
+    sector: 'EAST',
+    side: 'EAST',
+    northGroup: 'JAAXX',
+    northHeading: '030',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'BBKNG',
+    currentNumber: 7,
+    aliases: [],
+    enrouteTransition: 'KERMI',
+    bearing: 102,
+    sector: 'EAST',
+    side: 'EAST',
+    northGroup: 'JAAXX',
+    northHeading: '030',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'GMBUD',
+    currentNumber: 7,
+    aliases: ['GMB'],
+    enrouteTransition: 'JADET',
+    bearing: 120,
+    sector: 'EAST',
+    side: 'EAST',
+    northGroup: 'JAAXX',
+    northHeading: '030',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'night-window',
+  },
+];
+
+/**
+ * All 18 ELVIS4 transitions (CIFP 2611 + ZME MEM ATCT SOP V2.2 2-1-3 & 4-1-5).
+ */
+const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
+  // WEST — SOUTH sector (BEEAL / EMIIT)
+  {
+    root: 'SONEI',
+    aliases: ['TS1'],
+    bearing: 156,
+    sector: 'SOUTH',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'EMIIT',
+    southHeading: '180',
+    m03Rule: 'always',
+    minAltitudeFt: 8000,
+  },
+  {
+    root: 'STWOO',
+    aliases: ['TS2'],
+    bearing: 189,
+    sector: 'SOUTH',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'EMIIT',
+    southHeading: '180',
+    m03Rule: 'none',
+  },
+  {
+    root: 'STREE',
+    aliases: ['TS3'],
+    bearing: 217,
+    sector: 'SOUTH',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'EMIIT',
+    southHeading: '180',
+    m03Rule: 'night-window',
+  },
+  {
+    root: 'SFOUR',
+    aliases: ['TS4'],
+    bearing: 231,
+    sector: 'SOUTH',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'EMIIT',
+    southHeading: '180',
+    m03Rule: 'night-window',
+  },
+
+  // WEST — WEST sector (BEEAL / CHETO)
+  {
+    root: 'WONEE',
+    aliases: ['TW1'],
+    bearing: 258,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'none',
+  },
+  {
+    root: 'WTWOO',
+    aliases: ['TW2'],
+    bearing: 268,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'none',
+  },
+  {
+    root: 'WTREE',
+    aliases: ['TW3'],
+    bearing: 282,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'none',
+  },
+  {
+    root: 'WFOUR',
+    aliases: ['TW4'],
+    bearing: 302,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'night-window',
+  },
+  {
+    root: 'WFIVE',
+    aliases: ['TW5'],
+    bearing: 318,
+    sector: 'WEST',
+    side: 'WEST',
+    northGroup: 'BEEAL',
+    northHeading: '330',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'night-window',
+  },
+
+  // WEST — NORTH sector (DLONG / CHETO)
+  {
+    root: 'NRONE',
+    aliases: ['TN1'],
+    bearing: 337,
+    sector: 'NORTH',
+    side: 'WEST',
+    northGroup: 'DLONG',
+    northHeading: '350',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'always',
+    minAltitudeFt: 15000,
+  },
+  {
+    root: 'NTWOO',
+    aliases: ['NWTOO', 'TN2'],
+    bearing: 355,
+    sector: 'NORTH',
+    side: 'WEST',
+    northGroup: 'DLONG',
+    northHeading: '350',
+    southGroup: 'CHETO',
+    southHeading: '200',
+    m03Rule: 'none',
+  },
+
+  // EAST — NORTH sector (SLONN / RIBBZ)
+  {
+    root: 'NTREE',
+    aliases: ['TN3'],
+    bearing: 11,
+    sector: 'NORTH',
+    side: 'EAST',
+    northGroup: 'SLONN',
+    northHeading: '015',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'NFOUR',
+    aliases: ['TN4'],
+    bearing: 32,
+    sector: 'NORTH',
+    side: 'EAST',
+    northGroup: 'SLONN',
+    northHeading: '015',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'NFIVE',
+    aliases: ['TN5'],
+    bearing: 47,
+    sector: 'NORTH',
+    side: 'EAST',
+    northGroup: 'SLONN',
+    northHeading: '015',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'night-window',
+  },
+
+  // EAST — EAST sector (JAAXX / RIBBZ)
+  {
+    root: 'EONEE',
+    aliases: ['TE1'],
+    bearing: 74,
+    sector: 'EAST',
+    side: 'EAST',
+    northGroup: 'JAAXX',
+    northHeading: '030',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'ETWOO',
+    aliases: ['TE2'],
+    bearing: 92,
+    sector: 'EAST',
+    side: 'EAST',
+    northGroup: 'JAAXX',
+    northHeading: '030',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'ETREE',
+    aliases: ['TE3'],
+    bearing: 102,
+    sector: 'EAST',
+    side: 'EAST',
+    northGroup: 'JAAXX',
+    northHeading: '030',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'none',
+  },
+  {
+    root: 'EFOUR',
+    aliases: ['TE4'],
+    bearing: 120,
+    sector: 'EAST',
+    side: 'EAST',
+    northGroup: 'JAAXX',
+    northHeading: '030',
+    southGroup: 'RIBBZ',
+    southHeading: '165 (18C) / 160 (18L)',
+    m03Rule: 'night-window',
+  },
+];
+
+const RNAV_SID_BY_KEY = new Map<string, ProcedureSpec>();
+for (const spec of RNAV_SIDS) {
+  RNAV_SID_BY_KEY.set(spec.root, spec);
+  for (const alias of spec.aliases) RNAV_SID_BY_KEY.set(alias, spec);
+}
+
+const ELVIS_TRANS_BY_KEY = new Map<string, ProcedureSpec>();
+for (const spec of ELVIS_TRANSITIONS) {
+  ELVIS_TRANS_BY_KEY.set(spec.root, spec);
+  for (const alias of spec.aliases) ELVIS_TRANS_BY_KEY.set(alias, spec);
+}
+
+/** Common piston and turboprop ICAO designators (including FedEx Feeders C208/C408/AT45/AT76). */
+const NON_TURBOJET_TYPES = new Set([
+  'C150', 'C152', 'C172', 'C177', 'C182', 'C206', 'C208', 'C210', 'C310', 'C337',
+  'C340', 'C402', 'C404', 'C408', 'C414', 'C421', 'C425', 'C441',
+  'P28A', 'P28B', 'P28R', 'P28T', 'P28U', 'PA18', 'PA24', 'PA28', 'PA30', 'PA31',
+  'PA32', 'PA34', 'PA38', 'PA44', 'PA46', 'M600', 'M500', 'PAY1', 'PAY2', 'PAY3', 'PAY4',
+  'SR20', 'SR22', 'S22T', 'DA20', 'DA40', 'DA42', 'DA62',
+  'M20P', 'M20T', 'BE23', 'BE24', 'BE33', 'BE35', 'BE36', 'BE55', 'BE58', 'BE76',
+  'BE9L', 'BE9T', 'BE20', 'B350', 'B190', 'BE99', 'B18T',
+  'PC12', 'TBM7', 'TBM8', 'TBM9', 'KODI', 'EPIC', 'EVOT',
+  'AT43', 'AT45', 'AT72', 'AT75', 'AT76',
+  'DH8A', 'DH8B', 'DH8C', 'DH8D', 'DHC2', 'DHC6', 'SF34', 'SW3', 'SW4', 'E120',
+  'JS31', 'JS32', 'JS41', 'P180', 'MU2', 'AC90', 'AC95', 'F50', 'D228', 'D328',
+  'C130', 'C30J', 'C295', 'CN35', 'A400', 'DC3', 'L410',
+  'RV6', 'RV7', 'RV8', 'RV10', 'RV12', 'RV14', 'P51', 'T6', 'T28', 'T34', 'TEX2',
+]);
+
+const NON_RNAV_FAA_SUFFIXES = new Set(['X', 'T', 'U', 'D', 'B', 'A', 'M', 'N', 'P']);
+
+/** Memphis terminal satellite airports (Appendix 1 local IFR clearances). */
+const MEM_SATELLITE_AIRPORTS = new Set(['KMEM', 'KNQA', 'KOLV', 'KAWM', 'KMKL', 'KTUN', 'KFYE', 'KUTA', 'M01', 'M54']);
+
+/* ------------------------------------------------------------------ *
+ * Time, Wind, Flow & Geometry Helpers
+ * ------------------------------------------------------------------ */
+
+export const getKmemM03Window = (mode: KmemM03Mode, now = new Date()): KmemM03WindowStatus => {
+  let hour = now.getUTCHours();
+  let minute = now.getUTCMinutes();
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const h = Number(parts.find((part) => part.type === 'hour')?.value);
+    const m = Number(parts.find((part) => part.type === 'minute')?.value);
+    if (Number.isFinite(h) && Number.isFinite(m)) {
+      hour = h === 24 ? 0 : h;
+      minute = m;
+    }
+  } catch {
+    /* fallback to UTC if Intl timeZone is unavailable */
+  }
+  const localTime = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const inNightWindow = hour >= 2 && hour < 6;
+  const nightSidsOpen = mode === 'open' ? true : mode === 'closed' ? false : inNightWindow;
+  return { localTime, inNightWindow, nightSidsOpen, mode };
+};
+
+const extractAtisFlow = (atisList?: readonly VatsimController[]): { flow: KmemFlow; reason: string } | null => {
+  if (!atisList?.length) return null;
+  for (const entry of atisList) {
+    const callsign = entry.callsign.toUpperCase();
+    if (!callsign.startsWith('KMEM_') && !callsign.startsWith('MEM_')) continue;
+    const text = (entry.text_atis ?? []).join(' ').toUpperCase();
+    if (!text) continue;
+    const explicitDep = text.match(
+      /(?:DEP(?:ARTING|ARTURE|S)?|LANDING\s+AND\s+DEPARTING)[^.\n]{0,36}\b(?:RWYS?|RUNWAYS?)?\s*(18|36)[LCR]?\b/,
+    );
+    if (explicitDep) {
+      const rwyGroup = explicitDep[1];
+      if (rwyGroup === '18') return { flow: 'south', reason: 'ATIS DEP RWY 18' };
+      if (rwyGroup === '36') return { flow: 'north', reason: 'ATIS DEP RWY 36' };
+    }
+    const genericRwy = text.match(/\b(?:RWYS?|RUNWAYS?)\s*(18|36)[LCR]\b/);
+    if (genericRwy) {
+      if (genericRwy[1] === '18') return { flow: 'south', reason: 'ATIS RWY 18' };
+      if (genericRwy[1] === '36') return { flow: 'north', reason: 'ATIS RWY 36' };
+    }
+  }
+  return null;
+};
+
+export const resolveKmemFlow = (
+  mode: KmemFlowMode,
+  metarRaw: string | null,
+  atisList?: readonly VatsimController[],
+): KmemFlowResolution => {
+  const make = (
+    flow: KmemFlow,
+    source: KmemFlowResolution['source'],
+    reason: string,
+  ): KmemFlowResolution => ({
+    flow,
+    source,
+    reason,
+    departingRunways: flow === 'north' ? ['36L', '36C'] : ['18R', '18C'],
+    arrivingRunways: flow === 'north' ? ['36L', '36R'] : ['18L', '18R'],
+  });
+
+  if (mode === 'north') return make('north', 'manual', 'MANUAL NORTH');
+  if (mode === 'south') return make('south', 'manual', 'MANUAL SOUTH');
+
+  const atisFlow = extractAtisFlow(atisList);
+  if (atisFlow) return make(atisFlow.flow, 'atis', atisFlow.reason);
+
+  if (metarRaw) {
+    const body = metarRaw.toUpperCase().split(/\bRMK\b/)[0] ?? metarRaw.toUpperCase();
+    const wind = body.match(/\b(\d{3}|VRB)(\d{2,3})(?:G\d{2,3})?KT\b/);
+    if (wind) {
+      const token = wind[0];
+      const dirRaw = wind[1] ?? '';
+      const speed = Number(wind[2] ?? '0');
+      if (dirRaw === 'VRB' || dirRaw === '000' || speed <= 5) {
+        return make('north', 'calm-default', `WIND ${token} · CALM → NORTH`);
+      }
+      const dir = Number(dirRaw);
+      if (Number.isFinite(dir) && dir > 90 && dir < 270) {
+        return make('south', 'metar', `METAR ${token} → SOUTH`);
+      }
+      return make('north', 'metar', `METAR ${token} → NORTH`);
+    }
+  }
+
+  return make('north', 'calm-default', 'CALM DEFAULT → NORTH');
+};
+
+const initialBearingDeg = (fromLat: number, fromLon: number, toLat: number, toLon: number): number => {
+  const rad = Math.PI / 180;
+  const lat1 = fromLat * rad;
+  const lat2 = toLat * rad;
+  const dLon = (toLon - fromLon) * rad;
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+};
+
+const angularDiffDeg = (a: number, b: number): number => {
+  const diff = Math.abs(a - b) % 360;
+  return diff > 180 ? 360 - diff : diff;
+};
+
+const sectorFromBearing = (bearing: number): KmemSector => {
+  if (bearing >= 315 || bearing < 45) return 'NORTH';
+  if (bearing >= 45 && bearing < 135) return 'EAST';
+  if (bearing >= 135 && bearing < 225) return 'SOUTH';
+  return 'WEST';
+};
+
+const sideFromBearing = (bearing: number): KmemSide =>
+  bearing >= 10 && bearing < 150 ? 'EAST' : 'WEST';
+
+export const parseAltitudeFeet = (raw: string | undefined | null): number | null => {
+  if (!raw) return null;
+  const clean = raw.trim().toUpperCase();
+  if (!clean) return null;
+  const fl = clean.match(/^FL(\d{2,3})$/);
+  if (fl) return Number(fl[1]) * 100;
+  const f = clean.match(/^F(\d{2,3})$/);
+  if (f) return Number(f[1]) * 100;
+  const a = clean.match(/^A(\d{2,3})$/);
+  if (a) return Number(a[1]) * 100;
+  if (/^\d+$/.test(clean)) {
+    const num = Number(clean);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return num <= 600 ? num * 100 : num;
+  }
+  return null;
+};
+
+const isTurbojetAircraft = (
+  aircraftType: string,
+  filing: VatsimFlightPlanData | null,
+  filedAltFt: number | null,
+): boolean => {
+  const code = aircraftType.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code && NON_TURBOJET_TYPES.has(code)) return false;
+  if (code) {
+    if (/^(B7|A3|A2\d|A19|BCS|MD1|MD8|MD9|DC10|B3[789X]M|CRJ|E1[3479]|E75|E29|C25|C5[01256]|C6[58]|C7[05]|CL3|CL6|GL[57EF]|G28|GA[567]|F2T|F90|FA[12578]|LJ\d|H25|HA4|HDJ|E5[045]|PRM|BE40|EA50|SF50|PC24|F70|F100|RJ\d|B46|C17|C5M|KC10|K35)/.test(code)) {
+      return true;
+    }
+  }
+  const tas = Number(filing?.cruise_tas ?? '');
+  if (Number.isFinite(tas) && tas > 0) {
+    if (tas < 260) return false;
+    if (tas >= 300) return true;
+  }
+  if (filedAltFt !== null && filedAltFt >= 25_000) return true;
+  if (filing?.flight_rules === 'V') return false;
+  return true;
+};
+
+const hasExplicitNonRnavEquipment = (filing: VatsimFlightPlanData | null): boolean => {
+  if (!filing) return false;
+  const faa = filing.aircraft_faa.trim().toUpperCase();
+  if (faa) {
+    const parts = faa.split('/');
+    const suffix = parts[parts.length - 1] ?? '';
+    if (suffix.length === 1 && NON_RNAV_FAA_SUFFIXES.has(suffix)) return true;
+  }
+  const icao = filing.aircraft.trim().toUpperCase();
+  const match = icao.match(/^[A-Z0-9]+\/[LMHJ]-([A-Z0-9]+)\//);
+  if (match) {
+    const eq = match[1] ?? '';
+    // ICAO PBN/RNAV uses 'R' or 'G' (GNSS)
+    if (eq && !eq.includes('R') && !eq.includes('G')) return true;
+  }
+  return false;
+};
+
+const tokenizeRoute = (rawRoute: string): string[] => {
+  const out: string[] = [];
+  const rawTokens = rawRoute
+    .toUpperCase()
+    .replace(/[,;()]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  for (const raw of rawTokens) {
+    const clean = raw.replace(/^\++/, '').split('/')[0] ?? '';
+    if (!clean) continue;
+    // Skip ICAO speed/altitude markers like N0450F340, M082F370
+    if (/^[NMK]\d{3,4}[FA]\d{3}$/.test(clean)) continue;
+    if (clean.includes('.')) {
+      for (const piece of clean.split('.')) {
+        if (piece) out.push(piece);
+      }
+    } else {
+      out.push(clean);
+    }
+  }
+
+  // Strip leading departure airport / DCT / SID markers
+  let start = 0;
+  while (start < out.length) {
+    const token = out[start];
+    if (token === 'KMEM' || token === 'MEM' || token === 'DCT' || token === 'DIRECT' || token === 'SID') {
+      start += 1;
+      continue;
+    }
+    break;
+  }
+  return out.slice(start);
+};
+
+/**
+ * SOP 3-1-1.b + 4-1-4 + 4-1-5 runway selection.
+ * Standard active departing runways (4-1-4):
+ *  - NORTH: 36L (WEST side) & 36C (EAST side)
+ *  - SOUTH: 18R (WEST side) & 18C (EAST side)
+ * High-volume eligible runways by direction of flight (3-1-1.b):
+ *  - NORTH: 36L/18R, 36C, 36R/18L
+ *  - SOUTH: 36L/18R, 18C, 36R/18L
+ *  - EAST:  36C/18C, 36R/18L
+ *  - WEST:  36L/18R
+ */
+const runwaysForDirection = (
+  flow: KmemFlow,
+  side: KmemSide,
+  sector: KmemSector,
+): { assigned: string; eligible: readonly string[] } => {
+  if (flow === 'north') {
+    const assigned = side === 'WEST' ? '36L' : '36C';
+    if (sector === 'WEST') return { assigned, eligible: ['36L'] };
+    if (sector === 'EAST') return { assigned, eligible: ['36C', '36R'] };
+    if (sector === 'NORTH') return { assigned, eligible: side === 'WEST' ? ['36L', '36C', '36R'] : ['36C', '36R', '36L'] };
+    return { assigned, eligible: ['36L', '36R'] };
+  }
+  const assigned = side === 'WEST' ? '18R' : '18C';
+  if (sector === 'WEST') return { assigned, eligible: ['18R'] };
+  if (sector === 'EAST') return { assigned, eligible: ['18C', '18L'] };
+  if (sector === 'NORTH') return { assigned, eligible: side === 'WEST' ? ['18R', '18L'] : ['18C', '18L'] };
+  return { assigned, eligible: ['18R', '18C', '18L'] };
+};
+
+export interface KmemCheckInput {
+  kind: 'departure' | 'arrival' | 'blank';
+  facilityId: string;
+  departureAirport: string;
+  destination: string;
+  aircraftType: string;
+  flightRules: string;
+  requestedAlt: string;
+  route: string;
+  vatsimFlightPlan: VatsimFlightPlanData | null;
+  hasFlightPlan: boolean;
+}
+
+export const inputFromPlan = (plan: FlightPlan): KmemCheckInput => ({
+  kind: plan.kind,
+  facilityId: plan.facilityId,
+  departureAirport: plan.departureAirport,
+  destination: plan.destination,
+  aircraftType: plan.aircraftType,
+  flightRules: plan.flightRules,
+  requestedAlt: plan.requestedAlt,
+  route: plan.route,
+  vatsimFlightPlan: plan.vatsim?.flight_plan ?? null,
+  hasFlightPlan: Boolean(plan.vatsim ? plan.vatsim.flight_plan : plan.route || plan.destination),
+});
+
+export const inputFromSnapshot = (data: StripSnapshot): KmemCheckInput => ({
+  kind: data.kind,
+  facilityId: data.facilityId,
+  departureAirport: data.departureAirport,
+  destination: data.destination,
+  aircraftType: data.vatsim?.flight_plan?.aircraft_short || data.equipment.split('/')[0] || '',
+  flightRules: data.flightRules,
+  requestedAlt: data.requestedAlt,
+  route: data.route,
+  vatsimFlightPlan: data.vatsim?.flight_plan ?? null,
+  hasFlightPlan: Boolean(data.vatsim ? data.vatsim.flight_plan : data.route || data.destination),
+});
+
+/* ------------------------------------------------------------------ *
+ * Main Analyzer
+ * ------------------------------------------------------------------ */
+
+export const analyzeKmemDeparture = (
+  input: KmemCheckInput,
+  flow: KmemFlow,
+  m03Window: KmemM03WindowStatus,
+  airportsById?: ReadonlyMap<string, VatsimAirport>,
+): KmemDepartureCheck => {
+  const empty = (applicable = false): KmemDepartureCheck => ({
+    applicable,
+    flow,
+    procedureKind: 'no-fp',
+    filedProcedure: null,
+    currentProcedure: null,
+    transition: null,
+    isTurbojet: true,
+    sector: null,
+    side: null,
+    gateGroup: null,
+    assignedRunway: null,
+    eligibleRunways: [],
+    initialHeading: null,
+    initialAltitudeFt: 5000,
+    issues: [],
+    highestSeverity: null,
+    primaryBadge: null,
+  });
+
+  if (input.facilityId.toUpperCase() !== KMEM_ICAO || input.kind !== 'departure') {
+    return empty(false);
+  }
+
+  const filing = input.vatsimFlightPlan;
+  const filedAltFt = parseAltitudeFeet(filing?.altitude || input.requestedAlt);
+  const isTurbojet = isTurbojetAircraft(input.aircraftType, filing, filedAltFt);
+  const sopMaxInitAlt = isTurbojet ? 5000 : 3000;
+  const initialAltitudeFt = filedAltFt !== null ? Math.min(sopMaxInitAlt, filedAltFt) : sopMaxInitAlt;
+
+  if (!input.hasFlightPlan) {
+    return {
+      ...empty(true),
+      isTurbojet,
+      initialAltitudeFt,
+    };
+  }
+
+  const issues: KmemRouteIssue[] = [];
+  const addIssue = (issue: KmemRouteIssue) => {
+    if (!issues.some((existing) => existing.code === issue.code)) issues.push(issue);
+  };
+
+  const depIcao = input.departureAirport.trim().toUpperCase();
+  const destIcao = input.destination.trim().toUpperCase();
+  const isVfr =
+    input.flightRules.toUpperCase() === 'VFR' ||
+    filing?.flight_rules.toUpperCase() === 'V';
+
+  if (depIcao && depIcao !== KMEM_ICAO) {
+    addIssue({
+      code: 'DEP ERR',
+      severity: 'error',
+      title: `起飞机场错误 (${depIcao})`,
+      detail: `当前飞机位于 KMEM 地面，但飞行计划申报的起飞机场为 ${depIcao}，需确认是否未更新航段。`,
+      sopRef: 'KMEM DEL',
+    });
+  }
+
+  // Destination bearing & distance (used for fallback direction & direction sanity check)
+  const destAirport = destIcao ? airportsById?.get(destIcao) : undefined;
+  const destDistNm = destAirport
+    ? distanceNm(KMEM_LAT, KMEM_LON, destAirport.latitude, destAirport.longitude)
+    : null;
+  const destBearing =
+    destAirport && destIcao !== KMEM_ICAO
+      ? initialBearingDeg(KMEM_LAT, KMEM_LON, destAirport.latitude, destAirport.longitude)
+      : null;
+
+  const isLocalIfr =
+    !isVfr &&
+    Boolean(
+      destIcao &&
+        (MEM_SATELLITE_AIRPORTS.has(destIcao) || (destDistNm !== null && destDistNm <= 35)),
+    );
+
+  const tokens = tokenizeRoute(input.route);
+  const firstToken = tokens[0] ?? '';
+
+  let procedureKind: KmemDepartureCheck['procedureKind'] = isVfr
+    ? 'vfr'
+    : isLocalIfr
+      ? 'local'
+      : 'no-sid';
+  let filedProcedure: string | null = null;
+  let currentProcedure: string | null = null;
+  let transition: string | null = null;
+  let matchedSpec: ProcedureSpec | null = null;
+
+  if (!isVfr && !tokens.length) {
+    if (!isLocalIfr) {
+      addIssue({
+        code: 'NO RTE',
+        severity: 'error',
+        title: '缺少 IFR 离场航路',
+        detail: 'IFR 飞行计划航路为空，请核实完整放行航路或按 KMEM SOP 发放标准离场程序。',
+        sopRef: 'SOP 2-1-3',
+      });
+    }
+  } else if (firstToken) {
+    // 1. Check ELVIS SID (ELVIS4, ELVIS3, ELVIS...)
+    const elvisMatch = firstToken.match(/^ELVIS(\d)?$/);
+    if (elvisMatch) {
+      procedureKind = 'elvis';
+      const filedNum = elvisMatch[1] ? Number(elvisMatch[1]) : null;
+      currentProcedure = `ELVIS${ELVIS_CURRENT_NUMBER}`;
+      filedProcedure = firstToken;
+
+      if (filedNum !== null && filedNum !== ELVIS_CURRENT_NUMBER) {
+        addIssue({
+          code: 'OLD SID',
+          severity: 'warn',
+          title: `旧版 ELVIS 离场 (${firstToken})`,
+          detail: `当前有效导航数据版本为 ELVIS${ELVIS_CURRENT_NUMBER}（申报为 ${firstToken}）。`,
+          sopRef: 'CIFP 2611',
+        });
+      }
+
+      // Inspect next non-DCT token for ELVIS transition
+      const nextToken = tokens.slice(1).find((token) => token !== 'DCT' && token !== 'DIRECT') ?? '';
+      const transSpec = nextToken ? ELVIS_TRANS_BY_KEY.get(nextToken) ?? null : null;
+      if (transSpec) {
+        matchedSpec = transSpec;
+        transition = transSpec.root;
+        filedProcedure = `${firstToken}.${transSpec.root}`;
+      }
+    } else {
+      // 2. Check KMEM RNAV SID (e.g. AUTMN6, GENEH7, NIKIE5, AUTMN)
+      const sidMatch = firstToken.match(/^([A-Z]{3,6})(\d)$/);
+      const rootKey = sidMatch ? sidMatch[1] ?? '' : firstToken;
+      const filedNum = sidMatch ? Number(sidMatch[2]) : null;
+      const rnavSpec = RNAV_SID_BY_KEY.get(rootKey) ?? null;
+
+      if (rnavSpec) {
+        procedureKind = 'rnav-sid';
+        matchedSpec = rnavSpec;
+        currentProcedure = `${rnavSpec.root}${rnavSpec.currentNumber}`;
+        filedProcedure = firstToken;
+        const nextToken = tokens.slice(1).find((token) => token !== 'DCT' && token !== 'DIRECT') ?? '';
+        if (nextToken && nextToken === rnavSpec.enrouteTransition) {
+          transition = nextToken;
+        }
+
+        if (filedNum === null) {
+          addIssue({
+            code: 'SID #',
+            severity: 'warn',
+            title: `离场程序缺少版本号 (${firstToken})`,
+            detail: `航路首点 ${firstToken} 对应 RNAV SID ${currentProcedure}，建议核实是否遗漏 SID 版本号。`,
+            sopRef: 'CIFP 2611',
+          });
+        } else if (filedNum !== rnavSpec.currentNumber) {
+          addIssue({
+            code: 'OLD SID',
+            severity: 'warn',
+            title: `旧版离场程序 (${firstToken})`,
+            detail: `当前有效版本为 ${currentProcedure}，飞行计划申报的是旧版 ${firstToken}。`,
+            sopRef: 'CIFP 2611',
+          });
+        }
+
+        if (!isTurbojet) {
+          addIssue({
+            code: 'JET SID',
+            severity: 'warn',
+            title: `非涡喷机型申报 RNAV SID (${currentProcedure})`,
+            detail: `KMEM RNAV SID 面向涡喷离场（SOP 4-1-5），螺旋桨/非涡喷机型通常使用 ELVIS${ELVIS_CURRENT_NUMBER} 或雷达引导，初始高度 3,000ft。`,
+            sopRef: 'SOP 2-1-2 / 4-1-5',
+          });
+        }
+
+        if (hasExplicitNonRnavEquipment(filing)) {
+          addIssue({
+            code: 'NO RNAV',
+            severity: 'error',
+            title: '设备后缀不支持 RNAV SID',
+            detail: `申报的设备能力不包含 RNAV/GNSS，无法执行 ${currentProcedure}，请改用 ELVIS${ELVIS_CURRENT_NUMBER} 或雷达引导。`,
+            sopRef: 'SOP 2-1-3',
+          });
+        }
+      } else {
+        // 3. Check bare ELVIS transition fix filed without ELVIS4 (e.g., SONEI / EFOUR / TS1)
+        const bareElvisTrans = ELVIS_TRANS_BY_KEY.get(firstToken) ?? null;
+        if (bareElvisTrans) {
+          procedureKind = 'elvis';
+          matchedSpec = bareElvisTrans;
+          transition = bareElvisTrans.root;
+          currentProcedure = `ELVIS${ELVIS_CURRENT_NUMBER}.${bareElvisTrans.root}`;
+          filedProcedure = firstToken;
+          addIssue({
+            code: 'NO ELVIS',
+            severity: 'warn',
+            title: `使用 ELVIS 过渡点 ${bareElvisTrans.root} 但缺少 ELVIS${ELVIS_CURRENT_NUMBER}`,
+            detail: `航路以 ELVIS 过渡点 ${firstToken} 起头，建议明确写为 ELVIS${ELVIS_CURRENT_NUMBER}.${bareElvisTrans.root}。`,
+            sopRef: 'SOP 2-1-3',
+          });
+        } else if (!isVfr && !isLocalIfr) {
+          // 4. Check if first token looks like a SID from another airport (4-5 letters + 1 digit)
+          if (/^[A-Z]{4,5}\d$/.test(firstToken)) {
+            addIssue({
+              code: 'BAD SID',
+              severity: 'error',
+              title: `非 KMEM 有效离场程序 (${firstToken})`,
+              detail: `${firstToken} 不属于 KMEM 已发布的 18 条 RNAV SID 或 ELVIS${ELVIS_CURRENT_NUMBER}，请核实修正航路。`,
+              sopRef: 'SOP 2-1-3 / CIFP 2611',
+            });
+          } else {
+            addIssue({
+              code: 'NO SID',
+              severity: 'warn',
+              title: '未申报 KMEM 标准离场程序',
+              detail: `IFR 航路未包含 KMEM RNAV SID 或 ELVIS${ELVIS_CURRENT_NUMBER}（首点 ${firstToken}）；若按无 SID 放行，需按 SOP 4-1-5 分配初始航向。`,
+              sopRef: 'SOP 4-1-5',
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 5. SOP 2-1-3 M03 Coordination & Altitude Restrictions
+  if (matchedSpec) {
+    const procName =
+      procedureKind === 'elvis'
+        ? `ELVIS${ELVIS_CURRENT_NUMBER}.${matchedSpec.root}`
+        : `${matchedSpec.root}${matchedSpec.currentNumber ?? ''}`;
+
+    if (matchedSpec.m03Rule === 'always') {
+      addIssue({
+        code: 'M03 REQ',
+        severity: 'error',
+        title: `${procName} 需 M03 预先批准`,
+        detail: `SOP 2-1-3.a：${matchedSpec.root}（${matchedSpec.aliases[0] ?? ''}）不在 0200-0600 LCL 豁免清单内，任何时段使用均必须事先与 M03 协调并获批准。`,
+        sopRef: 'SOP 2-1-3.a',
+      });
+    } else if (matchedSpec.m03Rule === 'night-window' && !m03Window.nightSidsOpen) {
+      addIssue({
+        code: 'M03 REQ',
+        severity: 'error',
+        title: `${procName} 当前时段需 M03 批准`,
+        detail: `SOP 2-1-3.b：该离场/过渡仅在孟菲斯当地时间 0200-0600 LCL 无需 M03 协调（当前 MEM ${m03Window.localTime} LCL），当前必须 M03 批准或改用常规离场。`,
+        sopRef: 'SOP 2-1-3.a/b',
+      });
+    }
+
+    if (matchedSpec.minAltitudeFt) {
+      if (filedAltFt !== null && filedAltFt < matchedSpec.minAltitudeFt) {
+        addIssue({
+          code: `AOA ${matchedSpec.minAltitudeFt}`,
+          severity: 'error',
+          title: `高度低于 ${matchedSpec.root} 最低要求`,
+          detail: `SOP 2-1-3.a：${matchedSpec.root} 要求 AOA ${matchedSpec.minAltitudeFt.toLocaleString()} ft，当前申请高度仅 ${filedAltFt.toLocaleString()} ft。`,
+          sopRef: 'SOP 2-1-3.a',
+        });
+      }
+    }
+
+    // 6. Direction vs Destination Bearing Sanity Check (for destinations > 40 NM away)
+    if (destBearing !== null && (destDistNm === null || destDistNm > 40)) {
+      const diff = angularDiffDeg(matchedSpec.bearing, destBearing);
+      if (diff > 115) {
+        addIssue({
+          code: 'DIR ERR',
+          severity: 'warn',
+          title: `离场方向与目的地 ${destIcao} 相反`,
+          detail: `${procName} 离场方位约 ${String(Math.round(matchedSpec.bearing)).padStart(3, '0')}°（${matchedSpec.sector}），但目的地 ${destIcao} 位于 ${String(Math.round(destBearing)).padStart(3, '0')}°（夹角 ${Math.round(diff)}°），请核实是否选错离场。`,
+          sopRef: 'SOP 4-1-5',
+        });
+      }
+    }
+  }
+
+  // 7. Determine Sector, Side, Assigned Departure Runway & Initial Heading
+  let sector: KmemSector | null = matchedSpec?.sector ?? null;
+  let side: KmemSide | null = matchedSpec?.side ?? null;
+  let gateGroup: string | null = null;
+  let initialHeading: string | null = null;
+
+  if (matchedSpec) {
+    gateGroup = flow === 'north' ? matchedSpec.northGroup : matchedSpec.southGroup;
+    if (!isTurbojet) {
+      initialHeading =
+        flow === 'north'
+          ? side === 'WEST'
+            ? '315'
+            : '045'
+          : side === 'WEST'
+            ? '220'
+            : '140';
+    } else {
+      initialHeading = flow === 'north' ? matchedSpec.northHeading : matchedSpec.southHeading;
+    }
+  } else if (isLocalIfr) {
+    // Appendix 1: Local IFR clearance -> Runway Heading, 3,000ft
+    initialHeading = 'RWY HDG';
+    if (destBearing !== null) {
+      sector = sectorFromBearing(destBearing);
+      side = sideFromBearing(destBearing);
+    } else {
+      sector = 'NORTH';
+      side = 'WEST';
+    }
+  } else if (destBearing !== null) {
+    sector = sectorFromBearing(destBearing);
+    side = sideFromBearing(destBearing);
+    if (!isTurbojet) {
+      initialHeading =
+        flow === 'north'
+          ? side === 'WEST'
+            ? '315'
+            : '045'
+          : side === 'WEST'
+            ? '220'
+            : '140';
+    } else {
+      initialHeading =
+        flow === 'north'
+          ? side === 'WEST'
+            ? sector === 'NORTH'
+              ? '350'
+              : '330'
+            : sector === 'NORTH'
+              ? '015'
+              : '030'
+          : side === 'WEST'
+            ? sector === 'SOUTH'
+              ? '180'
+              : '200'
+            : '165 (18C) / 160 (18L)';
+    }
+  }
+
+  let assignedRunway: string | null = null;
+  let eligibleRunways: readonly string[] = [];
+  if (side && sector) {
+    const rwyPlan = runwaysForDirection(flow, side, sector);
+    assignedRunway = rwyPlan.assigned;
+    eligibleRunways = rwyPlan.eligible;
+  }
+
+  const effectiveInitialAlt = isLocalIfr
+    ? Math.min(3000, filedAltFt ?? 3000)
+    : initialAltitudeFt;
+
+  // Sort errors before warnings so the most critical badge appears first
+  issues.sort((left, right) => {
+    if (left.severity === right.severity) return 0;
+    return left.severity === 'error' ? -1 : 1;
+  });
+
+  const highestSeverity: KmemIssueSeverity | null = issues[0]?.severity ?? null;
+  const primaryBadge: string | null = issues[0]?.code ?? null;
+
+  return {
+    applicable: true,
+    flow,
+    procedureKind,
+    filedProcedure,
+    currentProcedure,
+    transition,
+    isTurbojet,
+    sector,
+    side,
+    gateGroup,
+    assignedRunway,
+    eligibleRunways,
+    initialHeading,
+    initialAltitudeFt: effectiveInitialAlt,
+    issues,
+    highestSeverity,
+    primaryBadge,
+  };
+};
+
+/** Checks whether a controller-assigned runway in Box 12 matches KMEM SOP for this departure. */
+export const isRunwayCompliantWithKmem = (
+  runway: string,
+  check: KmemDepartureCheck | undefined,
+): boolean => {
+  if (!check || !check.applicable || !check.eligibleRunways.length) return true;
+  const clean = runway.trim().toUpperCase().split('/')[0] ?? '';
+  if (!clean) return true;
+  return check.eligibleRunways.includes(clean);
+};

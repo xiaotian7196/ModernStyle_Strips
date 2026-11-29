@@ -3,7 +3,10 @@ import type { MouseEvent, PointerEvent } from 'react';
 import type { AnnotationKey, FullStrip } from '../types';
 import { NUMPAD_ORDER } from '../types';
 import { formatHhmm, truncateWithStars } from '../lib/format';
+import { isRunwayCompliantWithKmem } from '../lib/kmem';
+import type { KmemDepartureCheck } from '../lib/kmem';
 import { RunwayPicker } from './RunwayPicker';
+import { KmemRouteAlert } from './KmemRouteAlert';
 
 interface AnnotationBoxProps {
   label: AnnotationKey;
@@ -13,6 +16,9 @@ interface AnnotationBoxProps {
   runways?: readonly string[];
   airportIcao?: string;
   callsign?: string;
+  kmemCheck?: KmemDepartureCheck;
+  runwayManual?: boolean;
+  onResetAutoRunway?: () => void;
   onClick: () => void;
   onChange: (value: string) => void;
   onDone: () => void;
@@ -27,6 +33,9 @@ function AnnotationBox({
   runways,
   airportIcao,
   callsign,
+  kmemCheck,
+  runwayManual,
+  onResetAutoRunway,
   onClick,
   onChange,
   onDone,
@@ -35,6 +44,8 @@ function AnnotationBox({
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const isRunwayBox = label === '12' && Boolean(runways?.length);
+  const runwayMismatch = isRunwayBox && Boolean(value) && !isRunwayCompliantWithKmem(value, kmemCheck);
+  const runwayIsAuto = isRunwayBox && Boolean(value) && Boolean(kmemCheck?.applicable && kmemCheck.assignedRunway) && !runwayManual;
 
   useEffect(() => {
     if (!editing || isRunwayBox) return;
@@ -53,6 +64,8 @@ function AnnotationBox({
         'anno',
         wide ? 'anno--wide' : '',
         isRunwayBox ? 'anno--runway' : '',
+        runwayIsAuto ? 'anno--rwy-auto' : '',
+        runwayMismatch ? 'anno--rwy-mismatch' : '',
         editing ? 'is-editing' : '',
         value ? 'has-value' : '',
       ]
@@ -61,9 +74,11 @@ function AnnotationBox({
       data-anno={label}
       title={
         isRunwayBox
-          ? value
-            ? `Box 12 · DEP RWY ${value} (Click to change)`
-            : `Box 12 · Select DEP RWY (${airportIcao || ''})`
+          ? runwayMismatch && kmemCheck?.assignedRunway
+            ? `Box 12 · DEP RWY ${value} (与 KMEM SOP ${kmemCheck.flow.toUpperCase()} 流向推荐 ${kmemCheck.assignedRunway} / ${kmemCheck.eligibleRunways.join('/')} 不符，点击修改)`
+            : value
+              ? `Box 12 · DEP RWY ${value}${runwayIsAuto ? ` (KMEM SOP 自动分配 · ${kmemCheck?.side ?? ''}${kmemCheck?.gateGroup ? `/${kmemCheck.gateGroup}` : ''})` : ''} (Click to change)`
+              : `Box 12 · Select DEP RWY (${airportIcao || ''})`
           : value
             ? `${label}: ${value}`
             : `Box ${label}`
@@ -112,7 +127,10 @@ function AnnotationBox({
           callsign={callsign || ''}
           runways={runways}
           value={value}
+          kmemCheck={kmemCheck}
+          runwayManual={runwayManual}
           onSelect={(runway) => onChange(runway)}
+          onResetAuto={onResetAutoRunway}
           onClose={onDone}
         />
       )}
@@ -125,6 +143,8 @@ interface Props {
   selected: boolean;
   editingKey: AnnotationKey | null;
   runways?: readonly string[];
+  kmemCheck?: KmemDepartureCheck;
+  onResetAutoRunway?: () => void;
   onSelect: (event: MouseEvent) => void;
   onContext: (event: MouseEvent) => void;
   onPointerDown: (event: PointerEvent) => void;
@@ -139,6 +159,8 @@ export function StripCard({
   selected,
   editingKey,
   runways,
+  kmemCheck,
+  onResetAutoRunway,
   onSelect,
   onContext,
   onPointerDown,
@@ -153,6 +175,7 @@ export function StripCard({
   const isLive = !!data.vatsim;
   const filing = data.vatsim?.flight_plan ?? null;
   const showDepartureFields = isDeparture || isLive;
+  const hasRouteAlert = Boolean(kmemCheck?.applicable && kmemCheck.issues.length > 0);
 
   const renderBox = (key: AnnotationKey, wide = false) => (
     <AnnotationBox
@@ -164,6 +187,9 @@ export function StripCard({
       runways={key === '12' ? runways : undefined}
       airportIcao={data.facilityId || data.departureAirport}
       callsign={data.callsign}
+      kmemCheck={key === '12' ? kmemCheck : undefined}
+      runwayManual={key === '12' ? strip.runwayManual : undefined}
+      onResetAutoRunway={key === '12' ? onResetAutoRunway : undefined}
       onClick={() => onAnnotationClick(key)}
       onChange={(value) => onAnnotationChange(key, value)}
       onDone={onAnnotationDone}
@@ -230,11 +256,16 @@ export function StripCard({
                     <dd>{data.departureAirport || '-'}</dd>
                   </div>
                 </dl>
-                <dl className="strip__meta">
+                <dl className="strip__meta strip__meta--route">
                   <div className="strip__meta-grow">
                     <dt>RTE</dt>
-                    <dd title={data.route}>{truncateWithStars(data.route || '-', 24)}</dd>
+                    <dd title={data.route}>
+                      {truncateWithStars(data.route || '-', hasRouteAlert ? 14 : 24)}
+                    </dd>
                   </div>
+                  {hasRouteAlert && kmemCheck && (
+                    <KmemRouteAlert check={kmemCheck} callsign={data.callsign} route={data.route} />
+                  )}
                 </dl>
                 {isLive && filing && (
                   <dl className="strip__meta strip__filing">

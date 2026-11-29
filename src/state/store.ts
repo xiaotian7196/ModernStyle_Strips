@@ -236,6 +236,8 @@ export const initialSettings = (): Settings => ({
   theme: 'dark',
   newStripMode: 'balanced',
   newStripRack: 1,
+  kmemFlowMode: 'auto',
+  kmemM03Mode: 'auto',
 });
 
 export const createInitialState = (): AppState => ({
@@ -255,7 +257,15 @@ export const createInitialState = (): AppState => ({
 export type Action =
   | { type: 'ENTER_FACILITY'; facilityId: string }
   | { type: 'ENTER_AIRPORT'; facility: Facility }
-  | { type: 'SYNC_VATSIM'; airport: VatsimAirport; airportAltitudeFt: number | null; aircraft: SurfaceAircraft[]; syncKey: string }
+  | {
+      type: 'SYNC_VATSIM';
+      airport: VatsimAirport;
+      airportAltitudeFt: number | null;
+      aircraft: SurfaceAircraft[];
+      syncKey: string;
+      autoRunways?: Record<string, string>;
+    }
+  | { type: 'APPLY_AUTO_RUNWAYS'; autoRunways: Record<string, string>; overrideManual?: boolean }
   | { type: 'LEAVE_FACILITY' }
   | { type: 'VIEW_BAY'; bayId: string }
   | { type: 'SELECT'; itemId: string | null }
@@ -263,7 +273,7 @@ export type Action =
   | { type: 'PUSH_ITEM'; itemId: string; bayId: string }
   | { type: 'DELETE_ITEM'; itemId: string }
   | { type: 'TOGGLE_OFFSET'; itemId: string; left?: boolean }
-  | { type: 'SET_ANNOTATION'; itemId: string; key: AnnotationKey; value: string }
+  | { type: 'SET_ANNOTATION'; itemId: string; key: AnnotationKey; value: string; runwayManual?: boolean }
   | { type: 'SET_HALF_TEXT'; itemId: string; text: string }
   | { type: 'SLIDE_HALF'; itemId: string }
   | { type: 'SET_SEPARATOR_LABEL'; itemId: string; label: string }
@@ -309,6 +319,7 @@ const syncVatsim = (
   airportAltitudeFt: number | null,
   aircraft: SurfaceAircraft[],
   syncKey: string,
+  autoRunways?: Record<string, string>,
 ): AppState => {
   if (state.vatsimSyncKey === syncKey) return state;
   const facility = getFacility(state, airport.icao);
@@ -331,10 +342,19 @@ const syncVatsim = (
     const plan = plansById.get(`vatsim-${surface.pilot.cid}-${surface.pilot.callsign.toUpperCase()}`);
     if (!plan) continue;
     const previous = existing.get(plan.id);
-    const strip = makeStrip(plan, facility, previous?.annotations ?? emptyAnnotations(), !plan.connected);
+    const runwayManual = previous?.runwayManual ?? false;
+    const annotations: Annotations = previous ? { ...previous.annotations } : emptyAnnotations();
+    const autoRunway = autoRunways?.[plan.id];
+    if (autoRunway && !runwayManual) {
+      annotations['12'] = autoRunway;
+    } else if (autoRunways && !autoRunway && !runwayManual && previous && !previous.runwayManual && previous.annotations['12']) {
+      annotations['12'] = '';
+    }
+    const strip = makeStrip(plan, facility, annotations, !plan.connected);
     strip.id = plan.id;
     strip.offset = previous?.offset ?? false;
     strip.offsetLeft = previous?.offsetLeft ?? false;
+    strip.runwayManual = runwayManual;
     strip.data.equipment = surface.pilot.flight_plan?.aircraft ?? '';
     strip.data.vatsim = vatsimSnapshotData(surface, airportAltitudeFt);
     const updatedAt = Date.parse(surface.pilot.last_updated);
@@ -424,7 +444,25 @@ export const reducer = (state: AppState, action: Action): AppState => {
         action.airportAltitudeFt,
         action.aircraft,
         action.syncKey,
+        action.autoRunways,
       );
+
+    case 'APPLY_AUTO_RUNWAYS': {
+      const facilities = mapRacks(state.facilities, (rack) => ({
+        ...rack,
+        items: rack.items.map((item) => {
+          if (item.kind !== 'departure' && item.kind !== 'arrival' && item.kind !== 'blank') return item;
+          if (!action.overrideManual && item.runwayManual) return item;
+          const nextRwy = action.autoRunways[item.data.flightPlanId] ?? '';
+          return {
+            ...item,
+            runwayManual: false,
+            annotations: { ...item.annotations, '12': nextRwy },
+          };
+        }),
+      }));
+      return { ...state, facilities };
+    }
 
     case 'LEAVE_FACILITY':
       return { ...state, facilityId: null, selectedId: null };
@@ -484,7 +522,14 @@ export const reducer = (state: AppState, action: Action): AppState => {
         ...state,
         facilities: updateItem(state.facilities, action.itemId, (item) =>
           item.kind === 'departure' || item.kind === 'arrival' || item.kind === 'blank'
-            ? { ...item, annotations: { ...item.annotations, [action.key]: action.value } }
+            ? {
+                ...item,
+                annotations: { ...item.annotations, [action.key]: action.value },
+                runwayManual:
+                  action.key === '12'
+                    ? (action.runwayManual ?? true)
+                    : item.runwayManual,
+              }
             : item,
         ),
       };
