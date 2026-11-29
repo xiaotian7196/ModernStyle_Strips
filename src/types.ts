@@ -275,6 +275,8 @@ export interface Settings {
   kmemFlowMode: 'auto' | 'north' | 'south';
   /** KMEM M03 restricted SID window override: auto (0200-0600 LCL), open, or closed. */
   kmemM03Mode: 'auto' | 'open' | 'closed';
+  /** UI & strip typography scale percentage (85-135, default 100). */
+  fontScale: number;
 }
 
 /** What the user is currently typing into, if anything. */

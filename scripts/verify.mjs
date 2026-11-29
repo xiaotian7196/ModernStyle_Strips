@@ -290,7 +290,19 @@ const run = async () => {
   await page.waitForSelector('[aria-label="Settings"]');
   await page.getByRole('button', { name: 'Single rack only for new aircraft' }).click();
   await page.getByRole('button', { name: 'RACK 4' }).click();
+  const baseCallsignPx = await page.locator('.strip__callsign').first().evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  await page.getByRole('button', { name: 'XL · 130%' }).click();
+  const largeCallsignPx = await page.locator('.strip__callsign').first().evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  check(
+    'font size setting scales strip typography live (100% -> 130%)',
+    largeCallsignPx > baseCallsignPx * 1.25 &&
+      (await page.locator('.font-scale__badge').innerText()).trim() === '130%',
+    `${baseCallsignPx.toFixed(1)}px -> ${largeCallsignPx.toFixed(1)}px`,
+  );
   await page.screenshot({ path: 'shots/29-settings.png' });
+  await page.getByRole('button', { name: 'M · 100%' }).click();
+  const resetCallsignPx = await page.locator('.strip__callsign').first().evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  check('font size preset M resets strip typography to 100%', Math.abs(resetCallsignPx - baseCallsignPx) < 0.2, `${resetCallsignPx.toFixed(1)}px`);
   await page.keyboard.press('Escape');
   feed.pilots.push(pilot('UAL888', 1010, 42.363, -71.007, 19, 4, flightPlan('KBOS', 'KSFO', 'B739')));
   feed.pilots.push(pilot('JBU999', 1011, 42.364, -71.008, 19, 2, flightPlan('KBOS', 'KMIA', 'A321')));

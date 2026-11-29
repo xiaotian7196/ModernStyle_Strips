@@ -228,6 +228,11 @@ export default function App() {
   }, [state.settings.theme]);
 
   useEffect(() => {
+    const clamped = Math.min(135, Math.max(85, Number(state.settings.fontScale) || 100));
+    document.documentElement.style.setProperty('--font-scale', String(clamped / 100));
+  }, [state.settings.fontScale]);
+
+  useEffect(() => {
     if (state.facilityId) saveLastFacility(state.facilityId);
   }, [state.facilityId]);
 

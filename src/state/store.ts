@@ -238,6 +238,7 @@ export const initialSettings = (): Settings => ({
   newStripRack: 1,
   kmemFlowMode: 'auto',
   kmemM03Mode: 'auto',
+  fontScale: 100,
 });
 
 export const createInitialState = (): AppState => ({

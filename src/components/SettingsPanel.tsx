@@ -7,11 +7,24 @@ interface Props {
   onClose: () => void;
 }
 
+const FONT_MIN = 85;
+const FONT_MAX = 135;
+const FONT_STEP = 5;
+const FONT_PRESETS: readonly { label: string; value: number }[] = [
+  { label: 'S · 90%', value: 90 },
+  { label: 'M · 100%', value: 100 },
+  { label: 'L · 115%', value: 115 },
+  { label: 'XL · 130%', value: 130 },
+];
+
 export function SettingsPanel({ settings, rackCount, onSettings, onClose }: Props) {
   const safeRackCount = Math.max(1, rackCount);
   const racks = Array.from({ length: safeRackCount }, (_, index) => index + 1);
   const singleRackOnly = settings.newStripMode === 'single';
   const targetRack = Math.min(Math.max(settings.newStripRack, 1), safeRackCount);
+  const fontScale = Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(settings.fontScale || 100)));
+  const setFontScale = (next: number) =>
+    onSettings({ fontScale: Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(next))) });
 
   return (
     <div className="modal" role="dialog" aria-modal="true" aria-label="Settings" onPointerDown={onClose}>
@@ -66,6 +79,63 @@ export function SettingsPanel({ settings, rackCount, onSettings, onClose }: Prop
                   </button>
                 ))}
               </div>
+            </div>
+          </div>
+
+          <div className="setting setting--stack">
+            <div className="setting__row">
+              <div>
+                <span className="setting__label">字体大小 / FONT SIZE</span>
+                <p>实时缩放进程单呼号、航路、标注格、KMEM 提示及面板文字大小。</p>
+              </div>
+              <span className="font-scale__badge" aria-live="polite">
+                {fontScale}%
+              </span>
+            </div>
+
+            <div className="font-scale__controls">
+              <button
+                type="button"
+                className="font-scale__step"
+                disabled={fontScale <= FONT_MIN}
+                onClick={() => setFontScale(fontScale - FONT_STEP)}
+                aria-label="Decrease font size"
+              >
+                A−
+              </button>
+              <input
+                type="range"
+                className="font-scale__range"
+                min={FONT_MIN}
+                max={FONT_MAX}
+                step={FONT_STEP}
+                value={fontScale}
+                onChange={(event) => setFontScale(Number(event.target.value))}
+                aria-label="Font size percentage"
+              />
+              <button
+                type="button"
+                className="font-scale__step"
+                disabled={fontScale >= FONT_MAX}
+                onClick={() => setFontScale(fontScale + FONT_STEP)}
+                aria-label="Increase font size"
+              >
+                A+
+              </button>
+            </div>
+
+            <div className="segmented font-scale__presets" role="group" aria-label="Font size presets">
+              {FONT_PRESETS.map((preset) => (
+                <button
+                  type="button"
+                  key={preset.value}
+                  className={fontScale === preset.value ? 'is-active' : ''}
+                  onClick={() => setFontScale(preset.value)}
+                  aria-pressed={fontScale === preset.value}
+                >
+                  {preset.label}
+                </button>
+              ))}
             </div>
           </div>
 
