@@ -200,7 +200,20 @@ const run = async () => {
   check('strip fills fuel time', filedStripText.includes('FUEL') && filedStripText.includes('03:00'));
   check('strip uses assigned transponder', filedStripText.includes('1234'));
   check('no-flight-plan strip has no invented filing row', (await page.locator('.strip', { hasText: 'UNO1' }).locator('.strip__filing').count()) === 0);
+  const headerHeight = await page.locator('.header').evaluate((node) => Math.round(node.getBoundingClientRect().height));
+  check('top header bar is compact (half height)', headerHeight <= 54, `${headerHeight}px`);
   await page.screenshot({ path: 'shots/24-vatsim-kbos.png' });
+
+  const crewSearch = page.getByRole('textbox', { name: 'Search aircraft in bay' });
+  check('bay header has crew search box', await crewSearch.isVisible());
+  await crewSearch.fill('DAL123');
+  check('crew search filters by callsign', (await page.locator('.rack .strip').count()) === 1 && (await page.locator('.strip__callsign').innerText()) === 'DAL123');
+  await crewSearch.fill('KDFW');
+  check('crew search filters by destination', (await page.locator('.rack .strip').count()) === 1 && (await page.locator('.strip__callsign').innerText()) === 'AAL456');
+  await crewSearch.fill('ZZZZ999');
+  check('crew search shows no-match empty state', (await page.locator('.bay__live-empty').innerText()).includes('NO MATCHING CREW'));
+  await page.locator('.bay__live-empty').getByRole('button', { name: 'CLEAR SEARCH' }).click();
+  check('clearing crew search restores all strips', (await page.locator('.rack .strip').count()) === 3);
 
   const dal = page.locator('.strip', { hasText: 'DAL123' });
   await dal.locator('.anno[data-anno="10"]').click();

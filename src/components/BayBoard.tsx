@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent, ReactNode } from 'react';
 import type { AnnotationKey, Bay, EditingTarget, Facility, Item } from '../types';
 import { isFullStrip, isHalfStrip, isSeparator } from '../types';
@@ -18,6 +19,7 @@ interface Props {
   networkUpdatedAt: string | null;
   onRefresh: () => void;
   onSelectItem: (event: MouseEvent, item: Item) => void;
+  onSelectItemId: (itemId: string) => void;
   onItemContext: (event: MouseEvent, item: Item) => void;
   onItemPointerDown: (event: PointerEvent, item: Item) => void;
   onRackContext: (event: MouseEvent, rackId: string, index: number) => void;
@@ -30,6 +32,30 @@ interface Props {
   onEditCancel: () => void;
 }
 
+const matchesCrewQuery = (item: Item, needle: string): boolean => {
+  if (!needle) return true;
+  if (isFullStrip(item)) {
+    const { data, annotations } = item;
+    if (
+      data.callsign.toUpperCase().includes(needle) ||
+      data.equipment.toUpperCase().includes(needle) ||
+      data.departureAirport.toUpperCase().includes(needle) ||
+      data.destination.toUpperCase().includes(needle) ||
+      data.beacon.toUpperCase().includes(needle) ||
+      data.cid.toUpperCase().includes(needle) ||
+      data.route.toUpperCase().includes(needle) ||
+      data.remarks.toUpperCase().includes(needle) ||
+      (data.vatsim?.name.toUpperCase().includes(needle) ?? false)
+    ) {
+      return true;
+    }
+    return Object.values(annotations).some((value) => value.toUpperCase().includes(needle));
+  }
+  if (isHalfStrip(item)) return item.text.toUpperCase().includes(needle);
+  if (isSeparator(item)) return item.label.toUpperCase().includes(needle);
+  return false;
+};
+
 export function BayBoard({
   bay,
   facility,
@@ -41,6 +67,7 @@ export function BayBoard({
   networkUpdatedAt,
   onRefresh,
   onSelectItem,
+  onSelectItemId,
   onItemContext,
   onItemPointerDown,
   onRackContext,
@@ -52,10 +79,40 @@ export function BayBoard({
   onEditDone,
   onEditCancel,
 }: Props) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setSearchQuery('');
+  }, [facility.id, bay.id]);
+
+  const needle = searchQuery.trim().toUpperCase();
+
   const total = bay.racks.reduce(
     (sum, rack) => sum + rack.items.filter((item) => item.kind !== 'separator').length,
     0,
   );
+
+  const visibleRacks = useMemo(
+    () =>
+      needle
+        ? bay.racks.map((rack) => ({
+            ...rack,
+            items: rack.items.filter((item) => matchesCrewQuery(item, needle)),
+          }))
+        : bay.racks,
+    [bay.racks, needle],
+  );
+
+  const matchCount = useMemo(
+    () =>
+      visibleRacks.reduce(
+        (sum, rack) => sum + rack.items.filter((item) => item.kind !== 'separator').length,
+        0,
+      ),
+    [visibleRacks],
+  );
+
   const rackNumber = Math.max(1, facility.bays.filter((candidate) => !candidate.external).indexOf(bay) + 1);
 
   const renderItem = (item: Item): ReactNode => {
@@ -121,12 +178,57 @@ export function BayBoard({
           <span className="bay__index">BAY {String(rackNumber).padStart(2, '0')}</span>
           <h1 className="bay__title">{bay.name}</h1>
         </div>
+        <form
+          className="bay__search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const firstMatch = visibleRacks.flatMap((rack) => rack.items).find((item) => item.kind !== 'separator');
+            if (!firstMatch) return;
+            onSelectItemId(firstMatch.id);
+            const node = document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(firstMatch.id)}"]`);
+            node?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+          }}
+        >
+          <input
+            ref={searchInputRef}
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value.toUpperCase())}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                if (searchQuery) setSearchQuery('');
+                else searchInputRef.current?.blur();
+              }
+            }}
+            placeholder="SEARCH CREW / CALLSIGN / DEST"
+            aria-label="Search aircraft in bay"
+            spellCheck={false}
+          />
+          {needle && (
+            <>
+              <span className="bay__search-count">
+                {matchCount}/{total}
+              </span>
+              <button
+                type="button"
+                className="bay__search-clear"
+                onClick={() => {
+                  setSearchQuery('');
+                  searchInputRef.current?.focus();
+                }}
+                aria-label="Clear search"
+              >
+                ✕
+              </button>
+            </>
+          )}
+        </form>
         <div className="bay__meta">
           <span>
             <b>{bay.racks.length}</b> RACKS
           </span>
           <span>
-            <b>{total}</b> STRIPS
+            <b>{needle ? `${matchCount}/${total}` : total}</b> STRIPS
           </span>
           <span>
             <b>{facility.id}</b> {facility.type}
@@ -160,9 +262,18 @@ export function BayBoard({
               REFRESH VATSIM
             </button>
           </div>
+        ) : needle && matchCount === 0 ? (
+          <div className="bay__live-empty">
+            <span className="bay__live-empty-code">{facility.id}</span>
+            <h2>NO MATCHING CREW</h2>
+            <p>No strips in {bay.name.toUpperCase()} match &ldquo;{needle}&rdquo;.</p>
+            <button type="button" className="button button--secondary" onClick={() => setSearchQuery('')}>
+              CLEAR SEARCH
+            </button>
+          </div>
         ) : (
         <div className="racks">
-          {bay.racks.map((rack, rackIndex) => {
+          {visibleRacks.map((rack, rackIndex) => {
             const dropTarget = drag?.target;
             const isDropHere = dropTarget?.type === 'rack' && dropTarget.rackId === rack.id;
             const nodes: ReactNode[] = [];
@@ -193,8 +304,8 @@ export function BayBoard({
                   {nodes}
                   {rack.items.length === 0 && (
                     <div className="rack__empty">
-                      <span>{live ? 'WAITING FOR TRAFFIC' : 'EMPTY RACK'}</span>
-                      <small>{live ? 'VATSIM SURFACE FEED' : 'RIGHT-CLICK TO ADD'}</small>
+                      <span>{needle ? 'NO MATCH' : live ? 'WAITING FOR TRAFFIC' : 'EMPTY RACK'}</span>
+                      <small>{needle ? `FILTER: ${needle}` : live ? 'VATSIM SURFACE FEED' : 'RIGHT-CLICK TO ADD'}</small>
                     </div>
                   )}
                   {!live && (

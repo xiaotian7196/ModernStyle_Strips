@@ -688,6 +688,10 @@ export default function App() {
           networkUpdatedAt={network.data?.general.update_timestamp ?? null}
           onRefresh={network.refresh}
           onSelectItem={handleSelectItem}
+          onSelectItemId={(itemId) => {
+            sound('select');
+            dispatch({ type: 'SELECT', itemId });
+          }}
           onItemContext={openItemMenu}
           onItemPointerDown={handleItemPointerDown}
           onRackContext={openRackMenu}
