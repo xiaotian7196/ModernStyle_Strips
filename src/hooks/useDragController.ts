@@ -155,15 +155,23 @@ export function useDragController({ currentBayId, onDrop, onHoldBay }: Options) 
           clearHold();
         }
 
-        // Edge auto-scroll inside the bay viewport.
+        // Edge auto-scroll horizontally inside the bay and vertically inside the hovered rack.
         const scroller = document.querySelector<HTMLElement>('[data-bay-scroll]');
         if (scroller) {
           const rect = scroller.getBoundingClientRect();
           const margin = 64;
           if (moveEvent.clientX > rect.right - margin) scroller.scrollLeft += 14;
           else if (moveEvent.clientX < rect.left + margin) scroller.scrollLeft -= 14;
-          if (moveEvent.clientY > rect.bottom - margin) scroller.scrollTop += 14;
-          else if (moveEvent.clientY < rect.top + margin) scroller.scrollTop -= 14;
+        }
+        const hoveredRack =
+          target?.type === 'rack'
+            ? document.querySelector<HTMLElement>(`[data-drop="rack"][data-rack-id="${CSS.escape(target.rackId)}"]`)
+            : null;
+        if (hoveredRack) {
+          const rect = hoveredRack.getBoundingClientRect();
+          const margin = 56;
+          if (moveEvent.clientY > rect.bottom - margin) hoveredRack.scrollTop += 14;
+          else if (moveEvent.clientY < rect.top + margin) hoveredRack.scrollTop -= 14;
         }
       };
 

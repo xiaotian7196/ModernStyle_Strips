@@ -48,6 +48,7 @@ export interface KeyboardContext {
   flightDataOpen: boolean;
   facilityMenuOpen: boolean;
   shortcutsOpen: boolean;
+  settingsOpen: boolean;
   editing: EditingTarget | null;
   setEditing: (target: EditingTarget | null) => void;
   closeOverlays: () => void;
@@ -185,7 +186,7 @@ export function useStripsKeyboard(context: KeyboardContext): void {
           ctx.setEditing(null);
           return;
         }
-        if (ctx.printerOpen || ctx.flightDataOpen || ctx.facilityMenuOpen || ctx.shortcutsOpen) {
+        if (ctx.printerOpen || ctx.flightDataOpen || ctx.facilityMenuOpen || ctx.shortcutsOpen || ctx.settingsOpen) {
           ctx.closeOverlays();
           return;
         }

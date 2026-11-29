@@ -24,6 +24,7 @@ import { BayBoard } from './components/BayBoard';
 import { PrinterPanel } from './components/PrinterPanel';
 import { FlightDataPanel } from './components/FlightDataPanel';
 import { FacilityPanel } from './components/FacilityPanel';
+import { SettingsPanel } from './components/SettingsPanel';
 import { ShortcutsPanel } from './components/ShortcutsPanel';
 import { FacilityGate } from './components/FacilityGate';
 import { ContextMenu } from './components/ContextMenu';
@@ -97,6 +98,7 @@ export default function App() {
   const [facilityMenuOpen, setFacilityMenuOpen] = useState(false);
   const [flightDataOpen, setFlightDataOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState<EditingTarget | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -600,6 +602,7 @@ export default function App() {
     flightDataOpen,
     facilityMenuOpen,
     shortcutsOpen,
+    settingsOpen,
     editing,
     setEditing,
     closeOverlays: () => {
@@ -607,6 +610,7 @@ export default function App() {
       setFlightDataOpen(false);
       setFacilityMenuOpen(false);
       setShortcutsOpen(false);
+      setSettingsOpen(false);
     },
     setPrinterOpen,
     setPrinterIndex,
@@ -674,6 +678,8 @@ export default function App() {
         }
         onOpenFlightData={() => setFlightDataOpen((open) => !open)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
+        settingsOpen={settingsOpen}
+        onOpenSettings={() => setSettingsOpen((open) => !open)}
       />
 
       <main className={['workspace', printerOpen || flightDataOpen ? 'has-panel' : ''].filter(Boolean).join(' ')}>
@@ -829,6 +835,18 @@ export default function App() {
       )}
 
       {shortcutsOpen && <ShortcutsPanel onClose={() => setShortcutsOpen(false)} />}
+
+      {settingsOpen && (
+        <SettingsPanel
+          settings={state.settings}
+          rackCount={currentBay.racks.length}
+          onSettings={(patch) => {
+            dispatch({ type: 'SET_SETTINGS', patch });
+            sound('click');
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
 
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
 

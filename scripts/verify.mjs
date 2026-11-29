@@ -202,6 +202,20 @@ const run = async () => {
   check('no-flight-plan strip has no invented filing row', (await page.locator('.strip', { hasText: 'UNO1' }).locator('.strip__filing').count()) === 0);
   const headerHeight = await page.locator('.header').evaluate((node) => Math.round(node.getBoundingClientRect().height));
   check('top header bar is compact (half height)', headerHeight <= 54, `${headerHeight}px`);
+  const rackScrollInfo = await page.evaluate(() => {
+    const bayScroll = document.querySelector('.bay__scroll');
+    const racks = Array.from(document.querySelectorAll('.rack__items'));
+    const bayStyle = bayScroll ? getComputedStyle(bayScroll) : null;
+    const rackStyles = racks.map((node) => getComputedStyle(node).overflowY);
+    return { bayOverflowY: bayStyle?.overflowY, rackStyles };
+  });
+  check(
+    'each rack scrolls vertically independently',
+    rackScrollInfo.bayOverflowY === 'hidden' &&
+      rackScrollInfo.rackStyles.length === 4 &&
+      rackScrollInfo.rackStyles.every((value) => value === 'auto'),
+    JSON.stringify(rackScrollInfo),
+  );
   await page.screenshot({ path: 'shots/24-vatsim-kbos.png' });
 
   const crewSearch = page.getByRole('textbox', { name: 'Search aircraft in bay' });
@@ -230,6 +244,28 @@ const run = async () => {
   check('refresh removes departed surface aircraft', (await page.locator('.strip', { hasText: 'AAL456' }).count()) === 0);
   check('refresh adds new surface aircraft', (await page.locator('.strip', { hasText: 'CPA321' }).count()) === 1);
   check('refresh preserves local annotations', (await dal.locator('.anno[data-anno="10"]').innerText()).includes('TAXI'));
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.waitForSelector('[aria-label="Settings"]');
+  await page.getByRole('button', { name: 'Single rack only for new aircraft' }).click();
+  await page.getByRole('button', { name: 'RACK 4' }).click();
+  await page.screenshot({ path: 'shots/29-settings.png' });
+  await page.keyboard.press('Escape');
+  feed.pilots.push(pilot('UAL888', 1010, 42.363, -71.007, 19, 4, flightPlan('KBOS', 'KSFO', 'B739')));
+  feed.pilots.push(pilot('JBU999', 1011, 42.364, -71.008, 19, 2, flightPlan('KBOS', 'KMIA', 'A321')));
+  feed.general.update_timestamp = new Date(Date.now() + 4000).toISOString();
+  await page.locator('.network-chip').click();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('.strip__callsign')).some((node) => node.textContent === 'JBU999'));
+  const rack4Callsigns = await page.locator('.rack').nth(3).locator('.strip__callsign').allInnerTexts();
+  check(
+    'single-rack setting sends all new aircraft to chosen RACK 4',
+    rack4Callsigns.includes('UAL888') && rack4Callsigns.includes('JBU999'),
+    rack4Callsigns.join(','),
+  );
+  feed.pilots = feed.pilots.filter((candidate) => candidate.callsign !== 'UAL888' && candidate.callsign !== 'JBU999');
+  feed.general.update_timestamp = new Date(Date.now() + 6000).toISOString();
+  await page.locator('.network-chip').click();
+  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 3);
 
   await page.locator('.header-button', { hasText: 'VATSIM DATA' }).click();
   await page.waitForSelector('.panel--data');

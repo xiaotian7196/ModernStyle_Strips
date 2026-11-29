@@ -22,6 +22,8 @@ interface Props {
   onToggleTheme: () => void;
   onOpenFlightData: () => void;
   onOpenShortcuts: () => void;
+  settingsOpen: boolean;
+  onOpenSettings: () => void;
 }
 
 export function Header({
@@ -44,6 +46,8 @@ export function Header({
   onToggleTheme,
   onOpenFlightData,
   onOpenShortcuts,
+  settingsOpen,
+  onOpenSettings,
 }: Props) {
   const dropActive = drag?.target;
   const dual = facility.printers === 'dual';
@@ -159,6 +163,20 @@ export function Header({
 
         <button type="button" className="header-button header-button--icon" onClick={onOpenShortcuts} title="Keyboard shortcuts (?)">
           <span className="header-button__q">?</span>
+        </button>
+
+        <button
+          type="button"
+          className={['header-button header-button--icon', settingsOpen ? 'is-active' : ''].filter(Boolean).join(' ')}
+          onClick={onOpenSettings}
+          aria-label="Settings"
+          aria-pressed={settingsOpen}
+          title="Settings"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.54V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.08-1.54 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.54-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.54-1.08 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.54V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.54 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.54 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+          </svg>
         </button>
 
         <div className="clock" aria-label="Clock">

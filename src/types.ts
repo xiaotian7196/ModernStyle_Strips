@@ -262,6 +262,10 @@ export interface Settings {
   /** 1-based rack index used by "Move to Bay" / pushes. */
   defaultRack: number;
   theme: 'dark' | 'light';
+  /** How newly appearing live aircraft strips are assigned to racks. */
+  newStripMode: 'balanced' | 'single';
+  /** 1-based target rack index when newStripMode === 'single'. */
+  newStripRack: number;
 }
 
 /** What the user is currently typing into, if anything. */

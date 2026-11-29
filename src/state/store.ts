@@ -234,6 +234,8 @@ export const initialSettings = (): Settings => ({
   sound: true,
   defaultRack: 1,
   theme: 'dark',
+  newStripMode: 'balanced',
+  newStripRack: 1,
 });
 
 export const createInitialState = (): AppState => ({
@@ -356,10 +358,13 @@ const syncVatsim = (
   for (const plan of plans) {
     if (placed.has(plan.id)) continue;
     const strip = strips.get(plan.id);
-    const rack = racks.reduce<(typeof racks)[number] | undefined>(
-      (smallest, candidate) => (!smallest || candidate.items.length < smallest.items.length ? candidate : smallest),
-      undefined,
-    );
+    const rack =
+      state.settings.newStripMode === 'single'
+        ? racks[Math.min(Math.max(state.settings.newStripRack, 1), racks.length) - 1]
+        : racks.reduce<(typeof racks)[number] | undefined>(
+            (smallest, candidate) => (!smallest || candidate.items.length < smallest.items.length ? candidate : smallest),
+            undefined,
+          );
     if (strip && rack) rack.items.push(strip);
   }
 
