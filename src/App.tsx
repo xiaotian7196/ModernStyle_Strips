@@ -3,7 +3,6 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import type { AnnotationKey, AppState, EditingTarget, Item, PrinterEntry } from './types';
 import { isFullStrip, isHalfStrip, isSeparator } from './types';
 import {
-  bayStripCount,
   createInitialState,
   findItem,
   getBay,
@@ -15,7 +14,7 @@ import { playSound } from './lib/sound';
 import { createAirportIndex, deriveSurfaceAircraft } from './lib/vatsim';
 import { createVatsimFacility } from './data/facilities';
 import { useClock } from './hooks/useClock';
-import { useVatsimAirportInfo, useVatsimNetwork } from './hooks/useVatsimNetwork';
+import { useVatsimAirportInfo, useVatsimMetar, useVatsimNetwork } from './hooks/useVatsimNetwork';
 import { useDragController } from './hooks/useDragController';
 import type { DragPayload, DropTarget } from './hooks/useDragController';
 import { useStripsKeyboard } from './hooks/useStripsKeyboard';
@@ -68,6 +67,7 @@ export default function App() {
   const clock = useClock();
   const network = useVatsimNetwork();
   const airportInfo = useVatsimAirportInfo(state.facilityId);
+  const metar = useVatsimMetar(state.facilityId);
   const airportIndex = useMemo(() => createAirportIndex(network.airports), [network.airports]);
   const selectedAirport = useMemo(
     () => network.eligibleAirports.find((airport) => airport.icao === state.facilityId) ?? null,
@@ -228,24 +228,8 @@ export default function App() {
     [facility, airportInfo.info],
   );
   const bay = getBay(state, state.viewBayId);
-  const bays = useMemo(() => (facility ? facility.bays : []), [facility]);
   const queue: 'all' | 'departure' | 'arrival' =
     facility?.printers === 'dual' ? printerQueue : 'all';
-
-  const counts = useMemo(() => {
-    const result: Record<string, number> = {};
-    const linked: { id: string; target: string }[] = [];
-    for (const candidate of state.facilities) {
-      for (const candidateBay of candidate.bays) {
-        result[candidateBay.id] = bayStripCount(candidateBay);
-        if (candidateBay.external && candidateBay.linkedBayId) {
-          linked.push({ id: candidateBay.id, target: candidateBay.linkedBayId });
-        }
-      }
-    }
-    for (const entry of linked) result[entry.id] = result[entry.target] ?? 0;
-    return result;
-  }, [state.facilities]);
 
   const facilityPrinter = useMemo(
     () => state.printer.filter((entry) => entry.strip.data.facilityId === state.facilityId),
@@ -652,9 +636,7 @@ export default function App() {
     <div className="app">
       <Header
         facility={displayFacility ?? facility}
-        bays={bays}
-        viewBayId={currentBay.id}
-        counts={counts}
+        metar={metar}
         printerCounts={printerCounts}
         printerOpen={printerOpen}
         drag={drag}
@@ -663,12 +645,11 @@ export default function App() {
         networkStatus={network.status}
         networkUpdatedAt={network.data?.general.update_timestamp ?? null}
         networkError={network.error}
-        onRefresh={network.refresh}
-        onOpenFacility={() => setFacilityMenuOpen(true)}
-        onSelectBay={(bayId) => {
-          dispatch({ type: 'VIEW_BAY', bayId });
-          setPrinterIndex(0);
+        onRefresh={() => {
+          network.refresh();
+          metar.refresh();
         }}
+        onOpenFacility={() => setFacilityMenuOpen(true)}
         onTogglePrinter={() => setPrinterOpen((open) => !open)}
         onToggleTheme={() =>
           dispatch({

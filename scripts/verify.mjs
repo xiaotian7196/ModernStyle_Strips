@@ -157,6 +157,20 @@ const run = async () => {
       }),
     });
   });
+  await page.route('https://metar.vatsim.net/*', async (route) => {
+    const icao = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() || '').toUpperCase();
+    const metars = {
+      KBOS: 'KBOS 290754Z 27012G20KT 10SM BKN044 09/03 A2974 RMK AO2',
+      KMHT: 'KMHT 290753Z 29008KT 4SM BR OVC018 07/05 A2981 RMK AO2',
+      KDTO: 'KDTO 290753Z AUTO 32017G26KT 10SM CLR 18/06 A2962 RMK AO2',
+    };
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/plain',
+      headers: { 'access-control-allow-origin': '*' },
+      body: metars[icao] ?? '',
+    });
+  });
 
   await page.goto(`${BASE}/?reset=1`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.gate__top .network-state--live');
@@ -202,6 +216,16 @@ const run = async () => {
   check('no-flight-plan strip has no invented filing row', (await page.locator('.strip', { hasText: 'UNO1' }).locator('.strip__filing').count()) === 0);
   const headerHeight = await page.locator('.header').evaluate((node) => Math.round(node.getBoundingClientRect().height));
   check('top header bar is compact (half height)', headerHeight <= 54, `${headerHeight}px`);
+  await page.waitForFunction(() => document.querySelector('.metar-bar__raw')?.textContent?.includes('KBOS 290754Z'));
+  const metarBarText = await page.locator('.metar-bar').innerText();
+  check(
+    'header replaces ground selector with live METAR bar',
+    (await page.locator('.bay-zone').count()) === 0 &&
+      metarBarText.includes('KBOS 290754Z 27012G20KT') &&
+      metarBarText.includes('VFR') &&
+      metarBarText.includes('A2974'),
+    metarBarText.replace(/\s+/g, ' '),
+  );
   const rackScrollInfo = await page.evaluate(() => {
     const bayScroll = document.querySelector('.bay__scroll');
     const racks = Array.from(document.querySelectorAll('.rack__items'));
@@ -295,6 +319,12 @@ const run = async () => {
   await page.locator('.facility-option', { hasText: 'KMHT' }).click();
   await page.waitForFunction(() => document.querySelector('.facility-chip__id')?.textContent === 'KMHT');
   await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 1);
+  await page.waitForFunction(() => document.querySelector('.metar-bar__raw')?.textContent?.includes('KMHT 290753Z'));
+  check(
+    'METAR updates when switching airports',
+    (await page.locator('.metar-bar').innerText()).includes('MVFR') &&
+      (await page.locator('.metar-bar').innerText()).includes('A2981'),
+  );
   check('airport switching loads its own traffic', (await page.locator('.strip__callsign').innerText()) === 'SWA100');
   check('high-elevation U.S. airport traffic is included', (await page.locator('.strip', { hasText: 'SWA100' }).count()) === 1);
 

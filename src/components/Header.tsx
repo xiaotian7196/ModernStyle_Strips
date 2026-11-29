@@ -1,12 +1,11 @@
-import type { Bay, Facility } from '../types';
+import type { Facility } from '../types';
 import type { DragState } from '../hooks/useDragController';
-import type { VatsimStatus } from '../hooks/useVatsimNetwork';
+import type { VatsimMetarState, VatsimStatus } from '../hooks/useVatsimNetwork';
+import { parseMetarSummary } from '../lib/vatsim';
 
 interface Props {
   facility: Facility;
-  bays: Bay[];
-  viewBayId: string;
-  counts: Record<string, number>;
+  metar: VatsimMetarState;
   printerCounts: { departure: number; arrival: number };
   printerOpen: boolean;
   drag: DragState | null;
@@ -17,7 +16,6 @@ interface Props {
   networkError: string | null;
   onRefresh: () => void;
   onOpenFacility: () => void;
-  onSelectBay: (bayId: string) => void;
   onTogglePrinter: () => void;
   onToggleTheme: () => void;
   onOpenFlightData: () => void;
@@ -28,9 +26,7 @@ interface Props {
 
 export function Header({
   facility,
-  bays,
-  viewBayId,
-  counts,
+  metar,
   printerCounts,
   printerOpen,
   drag,
@@ -41,7 +37,6 @@ export function Header({
   networkError,
   onRefresh,
   onOpenFacility,
-  onSelectBay,
   onTogglePrinter,
   onToggleTheme,
   onOpenFlightData,
@@ -58,6 +53,15 @@ export function Header({
   const updatedLabel = updated && !Number.isNaN(updated.getTime())
     ? updated.toLocaleTimeString('en-GB', { hour12: false })
     : '--:--:--';
+  const metarSummary = parseMetarSummary(metar.raw);
+  const metarText =
+    metar.raw ??
+    (metar.status === 'loading'
+      ? `LOADING REAL-WORLD METAR FOR ${facility.id}…`
+      : metar.status === 'error'
+        ? metar.error ?? 'METAR UNAVAILABLE (CLICK TO RETRY)'
+        : `NO METAR REPORTED FOR ${facility.id}`);
+  const category = metarSummary.flightCategory;
 
   return (
     <header className="header">
@@ -80,36 +84,26 @@ export function Header({
         <strong>{updatedLabel}<small>Z</small></strong>
       </button>
 
-      <div className="bay-zones" role="group" aria-label="Flight strip bays">
-        {bays.map((bay) => {
-          const active = bay.id === viewBayId && !bay.external;
-          const over = dropActive?.type === 'bay' && dropActive.bayId === bay.id;
-          return (
-            <button
-              type="button"
-              key={bay.id}
-              className={[
-                'bay-zone',
-                active ? 'is-active' : '',
-                bay.external ? 'is-external' : '',
-                over ? 'is-over' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              data-drop="bay"
-              data-bay-id={bay.id}
-              onClick={() => {
-                if (!bay.external) onSelectBay(bay.id);
-              }}
-              title={bay.external ? `Linked bay · ${bay.name} (push only)` : `View ${bay.name}`}
-            >
-              <span className="bay-zone__name">{bay.name}</span>
-              <span className="bay-zone__count">{counts[bay.id] ?? 0}</span>
-              {bay.external && <span className="bay-zone__tag">LINKED</span>}
-            </button>
-          );
-        })}
-      </div>
+      <button
+        type="button"
+        className={[
+          'metar-bar',
+          metar.status === 'error' ? 'is-error' : '',
+          metar.status === 'loading' ? 'is-loading' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onClick={metar.refresh}
+        title={metar.raw ? `${metar.raw}\n\nClick to refresh METAR` : 'Click to refresh METAR'}
+        aria-label={`Current METAR for ${facility.id}`}
+      >
+        <span className="metar-bar__label">METAR</span>
+        {category && (
+          <span className={`metar-bar__cat metar-bar__cat--${category.toLowerCase()}`}>{category}</span>
+        )}
+        <span className="metar-bar__raw">{metarText}</span>
+        {metarSummary.altimeter && <span className="metar-bar__alt">{metarSummary.altimeter}</span>}
+      </button>
 
       <div className="header-actions">
         {!facility.vatsim && (

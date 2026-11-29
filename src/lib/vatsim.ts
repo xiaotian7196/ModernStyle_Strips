@@ -12,6 +12,78 @@ export const SURFACE_RADIUS_NM = 8;
 const airportInfoUrl = (icao: string): string =>
   `https://my.vatsim.net/api/v2/aip/airports/${encodeURIComponent(icao)}`;
 
+export const metarUrl = (icao: string): string =>
+  `https://metar.vatsim.net/${encodeURIComponent(icao.toUpperCase())}`;
+
+export const METAR_POLL_MS = 300_000;
+
+export type FlightCategory = 'VFR' | 'MVFR' | 'IFR' | 'LIFR';
+
+export interface MetarSummary {
+  flightCategory: FlightCategory | null;
+  altimeter: string | null;
+}
+
+const parseVisibilitySm = (body: string): number | null => {
+  if (/\bCAVOK\b/.test(body)) return 10;
+  const mixed = body.match(/\b(\d+)\s+(\d+)\/(\d+)SM\b/);
+  if (mixed) {
+    const whole = Number(mixed[1]);
+    const num = Number(mixed[2]);
+    const den = Number(mixed[3]);
+    if (den > 0) return whole + num / den;
+  }
+  const frac = body.match(/\bM?(\d+)\/(\d+)SM\b/);
+  if (frac) {
+    const num = Number(frac[1]);
+    const den = Number(frac[2]);
+    if (den > 0) return num / den;
+  }
+  const whole = body.match(/\bP?(\d+)SM\b/);
+  if (whole) return Number(whole[1]);
+  const meters = body.match(/\b(\d{4})\b/);
+  if (meters && !/^\d{4}Z$/.test(meters[0])) {
+    const value = Number(meters[1]);
+    if (value === 9999) return 10;
+    if (value <= 9000) return value / 1609.344;
+  }
+  return null;
+};
+
+export const parseMetarSummary = (raw: string | null): MetarSummary => {
+  if (!raw) return { flightCategory: null, altimeter: null };
+  const upper = raw.toUpperCase();
+  const body = upper.split(/\bRMK\b/)[0] ?? upper;
+
+  const altInHg = body.match(/\bA(\d{4})\b/);
+  const altHpa = body.match(/\bQ(\d{4})\b/);
+  const altimeter = altInHg ? `A${altInHg[1]}` : altHpa ? `Q${altHpa[1]}` : null;
+
+  let ceilingFt: number | null = null;
+  for (const match of body.matchAll(/\b(?:BKN|OVC|VV)(\d{3})\b/g)) {
+    const feet = Number(match[1]) * 100;
+    if (Number.isFinite(feet) && (ceilingFt === null || feet < ceilingFt)) {
+      ceilingFt = feet;
+    }
+  }
+
+  const visibilitySm = parseVisibilitySm(body);
+  let flightCategory: FlightCategory | null = null;
+  if (ceilingFt !== null || visibilitySm !== null) {
+    if ((ceilingFt !== null && ceilingFt < 500) || (visibilitySm !== null && visibilitySm < 1)) {
+      flightCategory = 'LIFR';
+    } else if ((ceilingFt !== null && ceilingFt < 1000) || (visibilitySm !== null && visibilitySm < 3)) {
+      flightCategory = 'IFR';
+    } else if ((ceilingFt !== null && ceilingFt <= 3000) || (visibilitySm !== null && visibilitySm <= 5)) {
+      flightCategory = 'MVFR';
+    } else {
+      flightCategory = 'VFR';
+    }
+  }
+
+  return { flightCategory, altimeter };
+};
+
 export interface VatsimGeneral {
   version: number;
   reload?: number;
@@ -535,4 +607,14 @@ export const fetchVatsimAirportInfo = async (icao: string, signal: AbortSignal):
     division_id: text(payload.data.division_id),
     stations: payload.data.stations,
   };
+};
+
+export const fetchVatsimMetar = async (icao: string, signal: AbortSignal): Promise<string | null> => {
+  const response = await fetch(metarUrl(icao), { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error(`METAR request failed (${response.status})`);
+  const line = (await response.text())
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .find(Boolean);
+  return line ?? null;
 };

@@ -230,6 +230,99 @@ kbd {
   min-width: 0;
 }
 
+.metar-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.metar-bar:hover {
+  border-color: var(--text);
+  background: var(--surface-raised);
+}
+
+.metar-bar.is-error {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+}
+
+.metar-bar__label {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+.metar-bar__cat {
+  flex: none;
+  padding: 2px 5px;
+  border: 1px solid currentColor;
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1;
+}
+
+.metar-bar__cat--vfr {
+  color: var(--green);
+}
+
+.metar-bar__cat--mvfr {
+  color: var(--blue);
+}
+
+.metar-bar__cat--ifr {
+  color: var(--danger);
+}
+
+.metar-bar__cat--lifr {
+  color: var(--pink);
+}
+
+.metar-bar__raw {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metar-bar.is-loading .metar-bar__raw,
+.metar-bar.is-error .metar-bar__raw {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.metar-bar__alt {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
 .bay-zone {
   position: relative;
   flex: 1 1 0;
@@ -3281,7 +3374,8 @@ body.is-dragging {
     min-height: 0;
   }
 
-  .bay-zones {
+  .bay-zones,
+  .metar-bar {
     order: 3;
     flex-basis: 100%;
   }

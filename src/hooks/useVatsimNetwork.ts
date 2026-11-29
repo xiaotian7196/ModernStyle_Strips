@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildAirportOptions,
   fetchVatsimAirportInfo,
+  fetchVatsimMetar,
   fetchVatsimNetwork,
   fetchVatspyAirports,
   filterUsAtcAirports,
+  METAR_POLL_MS,
   VATSIM_DATA_URL,
   VATSIM_POLL_MS,
   VATSPY_DATA_URL,
@@ -225,4 +227,75 @@ export function useVatsimAirportInfo(icao: string | null): VatsimAirportInfoStat
   }, [icao, refreshKey]);
 
   return { info, status, error, refresh };
+}
+
+export interface VatsimMetarState {
+  raw: string | null;
+  status: 'idle' | 'loading' | 'ready' | 'empty' | 'error';
+  error: string | null;
+  refresh: () => void;
+}
+
+export function useVatsimMetar(icao: string | null): VatsimMetarState {
+  const [raw, setRaw] = useState<string | null>(null);
+  const [status, setStatus] = useState<VatsimMetarState['status']>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const refresh = useCallback(() => setRefreshKey((current) => current + 1), []);
+
+  useEffect(() => {
+    if (!icao) {
+      setRaw(null);
+      setStatus('idle');
+      setError(null);
+      return;
+    }
+
+    let active = true;
+    let timer: number | null = null;
+    let controller: AbortController | null = null;
+    let hasLoaded = false;
+
+    const run = async (): Promise<void> => {
+      if (!active) return;
+      controller = new AbortController();
+      const timeout = window.setTimeout(() => controller?.abort(), 15_000);
+      if (!hasLoaded) {
+        setRaw(null);
+        setStatus('loading');
+      }
+      setError(null);
+      try {
+        const next = await fetchVatsimMetar(icao, controller.signal);
+        if (!active) return;
+        hasLoaded = true;
+        setRaw(next);
+        setStatus(next ? 'ready' : 'empty');
+        setError(null);
+      } catch (reason: unknown) {
+        if (!active) return;
+        const message =
+          reason instanceof DOMException && reason.name === 'AbortError'
+            ? 'METAR request timed out'
+            : reason instanceof Error
+              ? reason.message
+              : 'Unable to load METAR';
+        setStatus('error');
+        setError(message);
+      } finally {
+        window.clearTimeout(timeout);
+        if (active) timer = window.setTimeout(run, METAR_POLL_MS);
+      }
+    };
+
+    void run();
+    return () => {
+      active = false;
+      if (timer !== null) window.clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [icao, refreshKey]);
+
+  return { raw, status, error, refresh };
 }
