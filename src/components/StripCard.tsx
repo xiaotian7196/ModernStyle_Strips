@@ -21,6 +21,7 @@ interface AnnotationBoxProps {
   onResetAutoRunway?: () => void;
   onClick: () => void;
   onChange: (value: string) => void;
+  onStep?: (delta: 1 | -1) => void;
   onDone: () => void;
   onCancel: () => void;
 }
@@ -38,16 +39,19 @@ function AnnotationBox({
   onResetAutoRunway,
   onClick,
   onChange,
+  onStep,
   onDone,
   onCancel,
 }: AnnotationBoxProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const skipBlurRef = useRef(false);
   const isRunwayBox = label === '12' && Boolean(runways?.length);
   const runwayMismatch = isRunwayBox && Boolean(value) && !isRunwayCompliantWithKmem(value, kmemCheck);
   const runwayIsAuto = isRunwayBox && Boolean(value) && Boolean(kmemCheck?.applicable && kmemCheck.assignedRunway) && !runwayManual;
 
   useEffect(() => {
+    skipBlurRef.current = false;
     if (!editing || isRunwayBox) return;
     const input = inputRef.current;
     if (!input) return;
@@ -101,19 +105,30 @@ function AnnotationBox({
           maxLength={16}
           spellCheck={false}
           onChange={(event) => onChange(event.target.value.replace(/\?/g, '\u2713'))}
-          onBlur={onDone}
+          onBlur={() => {
+            if (skipBlurRef.current) {
+              skipBlurRef.current = false;
+              return;
+            }
+            onDone();
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
+              skipBlurRef.current = true;
               onDone();
             }
             if (event.key === 'Escape') {
               event.preventDefault();
+              skipBlurRef.current = true;
               onCancel();
             }
             if (event.key === 'Tab') {
               event.preventDefault();
-              onDone();
+              event.stopPropagation();
+              skipBlurRef.current = true;
+              if (onStep) onStep(event.shiftKey ? -1 : 1);
+              else onDone();
             }
           }}
         />
@@ -130,6 +145,7 @@ function AnnotationBox({
           kmemCheck={kmemCheck}
           runwayManual={runwayManual}
           onSelect={(runway) => onChange(runway)}
+          onStep={onStep}
           onResetAuto={onResetAutoRunway}
           onClose={onDone}
         />
@@ -150,6 +166,7 @@ interface Props {
   onPointerDown: (event: PointerEvent) => void;
   onAnnotationClick: (key: AnnotationKey) => void;
   onAnnotationChange: (key: AnnotationKey, value: string) => void;
+  onAnnotationStep?: (key: AnnotationKey, delta: 1 | -1) => void;
   onAnnotationDone: () => void;
   onAnnotationCancel: () => void;
 }
@@ -166,6 +183,7 @@ export function StripCard({
   onPointerDown,
   onAnnotationClick,
   onAnnotationChange,
+  onAnnotationStep,
   onAnnotationDone,
   onAnnotationCancel,
 }: Props) {
@@ -192,6 +210,7 @@ export function StripCard({
       onResetAutoRunway={key === '12' ? onResetAutoRunway : undefined}
       onClick={() => onAnnotationClick(key)}
       onChange={(value) => onAnnotationChange(key, value)}
+      onStep={onAnnotationStep ? (delta) => onAnnotationStep(key, delta) : undefined}
       onDone={onAnnotationDone}
       onCancel={onAnnotationCancel}
     />

@@ -46,6 +46,7 @@ interface Props {
   onBackgroundClick: () => void;
   onAnnotationClick: (itemId: string, key: AnnotationKey) => void;
   onAnnotationChange: (itemId: string, key: AnnotationKey, value: string) => void;
+  onAnnotationStep: (itemId: string, key: AnnotationKey, delta: 1 | -1) => void;
   onHalfChange: (itemId: string, text: string) => void;
   onSeparatorLabelChange: (itemId: string, label: string) => void;
   onEditDone: () => void;
@@ -95,6 +96,7 @@ export function BayBoard({
   onBackgroundClick,
   onAnnotationClick,
   onAnnotationChange,
+  onAnnotationStep,
   onHalfChange,
   onSeparatorLabelChange,
   onEditDone,
@@ -184,6 +186,7 @@ export function BayBoard({
           onPointerDown={(event) => onItemPointerDown(event, item)}
           onAnnotationClick={(key) => onAnnotationClick(item.id, key)}
           onAnnotationChange={(key, value) => onAnnotationChange(item.id, key, value)}
+          onAnnotationStep={(key, delta) => onAnnotationStep(item.id, key, delta)}
           onAnnotationDone={onEditDone}
           onAnnotationCancel={onEditCancel}
         />

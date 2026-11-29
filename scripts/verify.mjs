@@ -256,11 +256,15 @@ const run = async () => {
   const dal = page.locator('.strip', { hasText: 'DAL123' });
   await dal.locator('.anno[data-anno="10"]').click();
   await dal.locator('.anno[data-anno="10"] input').fill('TAXI');
-  await page.keyboard.press('Enter');
-  check('annotation editing works', (await dal.locator('.anno[data-anno="10"]').innerText()).includes('TAXI'));
-
-  await dal.locator('.anno[data-anno="12"]').click();
+  await page.keyboard.press('Tab');
+  await page.waitForSelector('.strip .anno[data-anno="11"] input');
+  check('pressing Tab in box 10 switches directly to box 11', (await dal.locator('.anno[data-anno="11"] input').count()) === 1);
+  check('pressing Tab in box input does not open printer', (await page.locator('.panel--printer').count()) === 0);
+  await dal.locator('.anno[data-anno="11"] input').fill('B12');
+  await page.keyboard.press('Tab');
   await page.waitForSelector('.rwy-picker');
+  check('annotation editing works', (await dal.locator('.anno[data-anno="10"]').innerText()).includes('TAXI'));
+  check('box 11 retains value after Tab to box 12', (await dal.locator('.anno[data-anno="11"]').innerText()).includes('B12'));
   const kbosRunways = await page.locator('.rwy-picker__btn').allInnerTexts();
   check(
     'Box 12 opens airport runway picker with KBOS runways',
@@ -349,11 +353,17 @@ const run = async () => {
     kmhtRunways.join(','),
   );
   await page.keyboard.type('35/B');
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.waitForSelector('.strip .anno[data-anno="8A"] input');
   check(
-    'Box 12 supports direct keyboard runway entry',
-    (await page.locator('.strip', { hasText: 'SWA100' }).locator('.anno[data-anno="12"]').innerText()).includes('35/B'),
+    'Box 12 supports direct keyboard runway entry and Tab advances to 8A',
+    (await page.locator('.strip', { hasText: 'SWA100' }).locator('.anno[data-anno="12"]').innerText()).includes('35/B') &&
+      (await page.locator('.strip', { hasText: 'SWA100' }).locator('.anno[data-anno="8A"] input').count()) === 1,
   );
+  await page.keyboard.press('Shift+Tab');
+  await page.waitForSelector('.rwy-picker');
+  check('Shift+Tab in 8A steps back to Box 12', (await page.locator('.rwy-picker__input').inputValue()) === '35/B');
+  await page.keyboard.press('Escape');
 
   await page.locator('.facility-chip').click();
   await page.getByRole('button', { name: 'FULL AIRPORT LIST' }).click();

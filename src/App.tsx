@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { AnnotationKey, AppState, EditingTarget, Item, PrinterEntry } from './types';
-import { isFullStrip, isHalfStrip, isSeparator } from './types';
+import { ANNOTATION_VISUAL_ORDER, isFullStrip, isHalfStrip, isSeparator } from './types';
 import {
   createInitialState,
   findItem,
@@ -346,6 +346,27 @@ export default function App() {
     editSnapshot.current = null;
     setEditing(null);
   }, []);
+
+  const stepAnnotationEdit = useCallback(
+    (itemId: string, currentKey: AnnotationKey, delta: 1 | -1) => {
+      const item = findItem(state.facilities, itemId);
+      if (!item || !isFullStrip(item)) {
+        commitEdit();
+        return;
+      }
+      const index = ANNOTATION_VISUAL_ORDER.indexOf(currentKey);
+      const nextKey =
+        ANNOTATION_VISUAL_ORDER[
+          (index + delta + ANNOTATION_VISUAL_ORDER.length) % ANNOTATION_VISUAL_ORDER.length
+        ];
+      if (!nextKey) {
+        commitEdit();
+        return;
+      }
+      beginEdit(item, 'annotation', nextKey);
+    },
+    [state.facilities, beginEdit, commitEdit],
+  );
 
   const cancelEdit = useCallback(() => {
     const snapshot = editSnapshot.current;
@@ -802,6 +823,7 @@ export default function App() {
           onAnnotationChange={(itemId, key, value) =>
             dispatch({ type: 'SET_ANNOTATION', itemId, key, value })
           }
+          onAnnotationStep={stepAnnotationEdit}
           onHalfChange={(itemId, text) => dispatch({ type: 'SET_HALF_TEXT', itemId, text })}
           onSeparatorLabelChange={(itemId, label) =>
             dispatch({ type: 'SET_SEPARATOR_LABEL', itemId, label })

@@ -52,6 +52,9 @@ export const NUMPAD_ORDER: readonly AnnotationKey[] = [
   '12',
 ];
 
+/** Visual top-to-bottom, left-to-right order of all 11 strip annotation boxes. */
+export const ANNOTATION_VISUAL_ORDER: readonly AnnotationKey[] = ['8A', '8B', ...NUMPAD_ORDER];
+
 export type Annotations = Record<AnnotationKey, string>;
 
 export const emptyAnnotations = (): Annotations => ({

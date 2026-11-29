@@ -11,6 +11,7 @@ interface Props {
   kmemCheck?: KmemDepartureCheck;
   runwayManual?: boolean;
   onSelect: (runway: string) => void;
+  onStep?: (delta: 1 | -1) => void;
   onResetAuto?: () => void;
   onClose: () => void;
 }
@@ -24,6 +25,7 @@ export function RunwayPicker({
   kmemCheck,
   runwayManual,
   onSelect,
+  onStep,
   onResetAuto,
   onClose,
 }: Props) {
@@ -146,7 +148,10 @@ export function RunwayPicker({
           onKeyDown={(event) => {
             if (event.key === 'Tab') {
               event.preventDefault();
-              commitDraft();
+              event.stopPropagation();
+              if (needle !== current) onSelect(needle);
+              if (onStep) onStep(event.shiftKey ? -1 : 1);
+              else onClose();
             }
           }}
         />
@@ -224,7 +229,7 @@ export function RunwayPicker({
             </button>
           )}
         </div>
-        <span className="rwy-picker__hint">ENTER / CLICK · ESC</span>
+        <span className="rwy-picker__hint">ENTER / TAB · ESC</span>
       </div>
     </div>,
     document.body,
