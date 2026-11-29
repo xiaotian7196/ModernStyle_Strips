@@ -73,6 +73,10 @@ const feed = {
     pilot('SWA707', 3007, 35.047, -89.975, flightPlan('KMEM', 'KATL', 'DUCKZ5 HELAR DCT ATL', { type: 'B737' })),
     // 8. Arrival on the ground at KMEM => no departure runway auto-assigned, no route alert
     pilot('UPS808', 3008, 35.040, -89.976, flightPlan('KSDF', 'KMEM', 'BLUZZ3 MEM', { type: 'B752' })),
+    // 9. PROP (C208) filing RNAV SID (GOETZ7 -> KATL) => hard error PROP≠RNAV, RWY 36C/18C
+    pilot('CFS909', 3009, 35.044, -89.973, flightPlan('KMEM', 'KATL', 'GOETZ7 DIYAB V54', { type: 'C208', tas: '170', altitude: '9000', faa: 'L/C208/G', aircraft: 'C208/L-SDG/C' })),
+    // 10. PROP (AT76) filing IFR No-SID (DCT BNA -> KATL) => valid for PROP (no NO SID alert), RWY 36C/18C
+    pilot('FDX910', 3010, 35.043, -89.972, flightPlan('KMEM', 'KATL', 'DCT BNA J42', { type: 'AT76', tas: '250', altitude: '15000', faa: 'M/AT76/G', aircraft: 'AT76/M-SDGRY/S' })),
   ],
   controllers: [
     {
@@ -161,7 +165,7 @@ const run = async () => {
 
   await page.goto(`${BASE}/?reset=1&airport=KMEM`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.kmem-bar');
-  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 8);
+  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 10);
 
   const stripOf = (cs) => page.locator('.strip', { hasText: cs });
   const rwyOf = async (cs) => (await stripOf(cs).locator('.anno[data-anno="12"] .anno__value').innerText()).trim();
@@ -202,6 +206,10 @@ const run = async () => {
 
   check('UPS808 (arrival) has no auto departure runway or route alert', (await rwyOf('UPS808')) === '' && (await alertOf('UPS808')) === '');
 
+  check('CFS909 (PROP C208 on RNAV GOETZ7) shows red error PROP≠RNAV', (await alertOf('CFS909')).includes('PROP≠RNAV') && (await stripOf('CFS909').locator('.route-alert--error').count()) === 1, await alertOf('CFS909'));
+  check('CFS909 (PROP C208 EAST) still auto-assigned RWY 36C', (await rwyOf('CFS909')) === '36C', await rwyOf('CFS909'));
+  check('FDX910 (PROP AT76 No-SID IFR) has NO route alert and auto-assigned RWY 36C', (await alertOf('FDX910')) === '' && (await rwyOf('FDX910')) === '36C', `${await alertOf('FDX910')} / ${await rwyOf('FDX910')}`);
+
   // Verify alert badge is positioned to the RIGHT of route text on the same row
   const alertGeometry = await stripOf('FDX303').evaluate((node) => {
     const rte = node.querySelector('.strip__meta--route dd')?.getBoundingClientRect();
@@ -226,16 +234,31 @@ const run = async () => {
   await page.waitForSelector('.kmem-popover');
   const popText = await page.locator('.kmem-popover').innerText();
   check(
-    'route alert popover displays M03 REQ, AOA 8000, SOP RWY 36L, HDG 315, INIT 3000 FT (NON-JET)',
+    'route alert popover displays M03 REQ, AOA 8000, SOP RWY 36L, HDG 315, INIT 3000 FT (PROP)',
     popText.includes('M03 REQ') &&
       popText.includes('AOA 8000') &&
       popText.includes('36L') &&
       popText.includes('315') &&
       popText.includes('3,000 FT') &&
-      popText.includes('NON-JET'),
+      popText.includes('PROP'),
     popText.replace(/\s+/g, ' '),
   );
   await page.screenshot({ path: 'shots/32-kmem-popover.png' });
+  await page.keyboard.press('Escape');
+
+  // Open route alert popover on CFS909 (PROP C208 on RNAV GOETZ7)
+  await stripOf('CFS909').locator('.route-alert').click();
+  await page.waitForSelector('.kmem-popover');
+  const propPopText = await page.locator('.kmem-popover').innerText();
+  check(
+    'PROP RNAV popover prohibits RNAV SID and recommends ELVIS4 / HDG 045 / 3,000 FT',
+    propPopText.includes('PROP≠RNAV') &&
+      propPopText.includes('禁止使用 RNAV') &&
+      propPopText.includes('ELVIS4') &&
+      propPopText.includes('045') &&
+      propPopText.includes('3,000 FT'),
+    propPopText.replace(/\s+/g, ' '),
+  );
   await page.keyboard.press('Escape');
 
   // Switch M03 mode to OPEN (simulating 0200-0600 LCL or M03 approval)
@@ -273,7 +296,7 @@ const run = async () => {
   // Test RTE ALERTS filter button
   await page.locator('.kmem-bar__pill.is-alert').click();
   const filteredCount = await page.locator('.rack .strip').count();
-  check('RTE ALERTS filter shows only strips with route alerts (4 strips when M03 approved)', filteredCount === 4, String(filteredCount));
+  check('RTE ALERTS filter shows only strips with route alerts (5 strips when M03 approved)', filteredCount === 5, String(filteredCount));
   await page.locator('.kmem-bar__pill.is-alert').click();
 
   check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));

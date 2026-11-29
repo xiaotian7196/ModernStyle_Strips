@@ -593,21 +593,35 @@ for (const spec of ELVIS_TRANSITIONS) {
   for (const alias of spec.aliases) ELVIS_TRANS_BY_KEY.set(alias, spec);
 }
 
-/** Common piston and turboprop ICAO designators (including FedEx Feeders C208/C408/AT45/AT76). */
+/** Common piston and turboprop (PROP) ICAO designators (including FedEx Feeders C208/C408/AT45/AT76). */
 const NON_TURBOJET_TYPES = new Set([
-  'C150', 'C152', 'C172', 'C177', 'C182', 'C206', 'C208', 'C210', 'C310', 'C337',
-  'C340', 'C402', 'C404', 'C408', 'C414', 'C421', 'C425', 'C441',
-  'P28A', 'P28B', 'P28R', 'P28T', 'P28U', 'PA18', 'PA24', 'PA28', 'PA30', 'PA31',
-  'PA32', 'PA34', 'PA38', 'PA44', 'PA46', 'M600', 'M500', 'PAY1', 'PAY2', 'PAY3', 'PAY4',
-  'SR20', 'SR22', 'S22T', 'DA20', 'DA40', 'DA42', 'DA62',
-  'M20P', 'M20T', 'BE23', 'BE24', 'BE33', 'BE35', 'BE36', 'BE55', 'BE58', 'BE76',
-  'BE9L', 'BE9T', 'BE20', 'B350', 'B190', 'BE99', 'B18T',
-  'PC12', 'TBM7', 'TBM8', 'TBM9', 'KODI', 'EPIC', 'EVOT',
-  'AT43', 'AT45', 'AT72', 'AT75', 'AT76',
-  'DH8A', 'DH8B', 'DH8C', 'DH8D', 'DHC2', 'DHC6', 'SF34', 'SW3', 'SW4', 'E120',
-  'JS31', 'JS32', 'JS41', 'P180', 'MU2', 'AC90', 'AC95', 'F50', 'D228', 'D328',
-  'C130', 'C30J', 'C295', 'CN35', 'A400', 'DC3', 'L410',
-  'RV6', 'RV7', 'RV8', 'RV10', 'RV12', 'RV14', 'P51', 'T6', 'T28', 'T34', 'TEX2',
+  'C140', 'C150', 'C152', 'C162', 'C170', 'C172', 'C175', 'C177', 'C180', 'C182',
+  'C185', 'C188', 'C195', 'C206', 'C207', 'C208', 'C210', 'C303', 'C310', 'C320',
+  'C335', 'C336', 'C337', 'C340', 'C401', 'C402', 'C404', 'C408', 'C411', 'C414',
+  'C421', 'C425', 'C441',
+  'J3', 'PA11', 'PA12', 'PA14', 'PA18', 'PA20', 'PA22', 'PA23', 'PA24', 'PA25',
+  'PA27', 'PA28', 'P28A', 'P28B', 'P28R', 'P28S', 'P28T', 'P28U', 'PA30', 'PA31',
+  'PA32', 'P32R', 'P32T', 'PA34', 'PA36', 'PA38', 'PA44', 'PA46', 'P46T',
+  'M500', 'M600', 'PAY1', 'PAY2', 'PAY3', 'PAY4',
+  'SR20', 'SR22', 'S22T', 'DA20', 'DA40', 'DA42', 'DA50', 'DA62', 'DV20',
+  'M20P', 'M20T', 'TB10', 'TB20', 'TB21', 'TBM7', 'TBM8', 'TBM9',
+  'BE17', 'BE18', 'BE19', 'BE23', 'BE24', 'BE33', 'BE35', 'BE36', 'BE50', 'BE55',
+  'BE58', 'BE60', 'BE76', 'BE77', 'BE95', 'BE99', 'BE9L', 'BE9T', 'BE10', 'BE20',
+  'BE30', 'B350', 'B190', 'B18T', 'B60T',
+  'PC6T', 'PC7', 'PC9', 'PC12', 'PC21', 'KODI', 'EPIC', 'EVOT', 'E350',
+  'AT42', 'AT43', 'AT44', 'AT45', 'AT46', 'AT72', 'AT73', 'AT75', 'AT76',
+  'DHC1', 'DHC2', 'DHC3', 'DHC4', 'DHC5', 'DHC6', 'DHC7', 'DH8A', 'DH8B', 'DH8C', 'DH8D',
+  'SF34', 'SB20', 'SW2', 'SW3', 'SW4', 'E110', 'E120', 'E314',
+  'JS31', 'JS32', 'JS41', 'ATP', 'P180', 'MU2',
+  'AC11', 'AC50', 'AC56', 'AC68', 'AC6L', 'AC80', 'AC90', 'AC95',
+  'F27', 'F50', 'D228', 'D328', 'L410', 'SH33', 'SH36', 'SC7', 'BN2P', 'BN2T', 'TRIS',
+  'AN2', 'AN12', 'AN24', 'AN26', 'AN32',
+  'C130', 'C30J', 'L100', 'C160', 'C212', 'C295', 'CN35', 'A400', 'DC3', 'DC4', 'DC6', 'CONI',
+  'RV3', 'RV4', 'RV6', 'RV7', 'RV8', 'RV9', 'RV10', 'RV12', 'RV14',
+  'AA1', 'AA5', 'M6', 'M7', 'P06T', 'P208', 'P202', 'P212', 'P68', 'P750', 'GA8',
+  'CC19', 'CH7A', 'CH7B', 'DR40', 'HUSK', 'XL2', 'G115', 'G120', 'CTLS', 'VL3',
+  'LNC2', 'LNC4', 'LNCE', 'LEG2', 'GLST', 'COZY', 'VEZE', 'LEZE',
+  'B17', 'B25', 'P51', 'P38', 'P40', 'P47', 'F4U', 'SPIT', 'T6', 'T28', 'T34', 'T34P', 'T34T', 'TEX2',
 ]);
 
 const NON_RNAV_FAA_SUFFIXES = new Set(['X', 'T', 'U', 'D', 'B', 'A', 'M', 'N', 'P']);
@@ -760,7 +774,13 @@ const isTurbojetAircraft = (
   filing: VatsimFlightPlanData | null,
   filedAltFt: number | null,
 ): boolean => {
-  const code = aircraftType.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const rawCode =
+    aircraftType.trim() ||
+    filing?.aircraft_short?.trim() ||
+    filing?.aircraft?.split('/')[0]?.trim() ||
+    filing?.aircraft_faa?.replace(/^[A-Z]\//i, '').split('/')[0]?.trim() ||
+    '';
+  const code = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (code && NON_TURBOJET_TYPES.has(code)) return false;
   if (code) {
     if (/^(B7|A3|A2\d|A19|BCS|MD1|MD8|MD9|DC10|B3[789X]M|CRJ|E1[3479]|E75|E29|C25|C5[01256]|C6[58]|C7[05]|CL3|CL6|GL[57EF]|G28|GA[567]|F2T|F90|FA[12578]|LJ\d|H25|HA4|HDJ|E5[045]|PRM|BE40|EA50|SF50|PC24|F70|F100|RJ\d|B46|C17|C5M|KC10|K35)/.test(code)) {
@@ -769,9 +789,13 @@ const isTurbojetAircraft = (
   }
   const tas = Number(filing?.cruise_tas ?? '');
   if (Number.isFinite(tas) && tas > 0) {
-    if (tas < 260) return false;
+    if (tas < 270) return false;
     if (tas >= 300) return true;
   }
+  const isLightWake =
+    Boolean(filing?.aircraft.toUpperCase().includes('/L-')) ||
+    Boolean(filing?.aircraft_faa.toUpperCase().startsWith('L/'));
+  if (isLightWake && (filedAltFt === null || filedAltFt < 25_000)) return false;
   if (filedAltFt !== null && filedAltFt >= 25_000) return true;
   if (filing?.flight_rules === 'V') return false;
   return true;
@@ -1052,42 +1076,51 @@ export const analyzeKmemDeparture = (
           transition = nextToken;
         }
 
-        if (filedNum === null) {
-          addIssue({
-            code: 'SID #',
-            severity: 'warn',
-            title: `离场程序缺少版本号 (${firstToken})`,
-            detail: `航路首点 ${firstToken} 对应 RNAV SID ${currentProcedure}，建议核实是否遗漏 SID 版本号。`,
-            sopRef: 'CIFP 2611',
-          });
-        } else if (filedNum !== rnavSpec.currentNumber) {
-          addIssue({
-            code: 'OLD SID',
-            severity: 'warn',
-            title: `旧版离场程序 (${firstToken})`,
-            detail: `当前有效版本为 ${currentProcedure}，飞行计划申报的是旧版 ${firstToken}。`,
-            sopRef: 'CIFP 2611',
-          });
-        }
-
         if (!isTurbojet) {
+          const propHeading =
+            flow === 'north'
+              ? rnavSpec.side === 'WEST'
+                ? '315'
+                : '045'
+              : rnavSpec.side === 'WEST'
+                ? '220'
+                : '140';
+          const typeLabel = input.aircraftType.trim().toUpperCase() || 'PROP';
           addIssue({
-            code: 'JET SID',
-            severity: 'warn',
-            title: `非涡喷机型申报 RNAV SID (${currentProcedure})`,
-            detail: `KMEM RNAV SID 面向涡喷离场（SOP 4-1-5），螺旋桨/非涡喷机型通常使用 ELVIS${ELVIS_CURRENT_NUMBER} 或雷达引导，初始高度 3,000ft。`,
+            code: 'PROP≠RNAV',
+            severity: 'error',
+            title: `PROP 机型禁止使用 RNAV 离场 (${currentProcedure})`,
+            detail: `识别为螺旋桨/涡桨机型（${typeLabel}），禁止放行 KMEM RNAV 离场程序 ${currentProcedure}。请改用 ELVIS${ELVIS_CURRENT_NUMBER} 或雷达引导离场，初始航向 ${propHeading}°（SOP 4-1-5），初始高度 ${initialAltitudeFt.toLocaleString()} ft（SOP 2-1-2）。`,
             sopRef: 'SOP 2-1-2 / 4-1-5',
           });
-        }
+        } else {
+          if (filedNum === null) {
+            addIssue({
+              code: 'SID #',
+              severity: 'warn',
+              title: `离场程序缺少版本号 (${firstToken})`,
+              detail: `航路首点 ${firstToken} 对应 RNAV SID ${currentProcedure}，建议核实是否遗漏 SID 版本号。`,
+              sopRef: 'CIFP 2611',
+            });
+          } else if (filedNum !== rnavSpec.currentNumber) {
+            addIssue({
+              code: 'OLD SID',
+              severity: 'warn',
+              title: `旧版离场程序 (${firstToken})`,
+              detail: `当前有效版本为 ${currentProcedure}，飞行计划申报的是旧版 ${firstToken}。`,
+              sopRef: 'CIFP 2611',
+            });
+          }
 
-        if (hasExplicitNonRnavEquipment(filing)) {
-          addIssue({
-            code: 'NO RNAV',
-            severity: 'error',
-            title: '设备后缀不支持 RNAV SID',
-            detail: `申报的设备能力不包含 RNAV/GNSS，无法执行 ${currentProcedure}，请改用 ELVIS${ELVIS_CURRENT_NUMBER} 或雷达引导。`,
-            sopRef: 'SOP 2-1-3',
-          });
+          if (hasExplicitNonRnavEquipment(filing)) {
+            addIssue({
+              code: 'NO RNAV',
+              severity: 'error',
+              title: '设备后缀不支持 RNAV SID',
+              detail: `申报的设备能力不包含 RNAV/GNSS，无法执行 ${currentProcedure}，请改用 ELVIS${ELVIS_CURRENT_NUMBER} 或雷达引导。`,
+              sopRef: 'SOP 2-1-3',
+            });
+          }
         }
       } else {
         // 3. Check bare ELVIS transition fix filed without ELVIS4 (e.g., SONEI / EFOUR / TS1)
@@ -1115,7 +1148,7 @@ export const analyzeKmemDeparture = (
               detail: `${firstToken} 不属于 KMEM 已发布的 18 条 RNAV SID 或 ELVIS${ELVIS_CURRENT_NUMBER}，请核实修正航路。`,
               sopRef: 'SOP 2-1-3 / CIFP 2611',
             });
-          } else {
+          } else if (isTurbojet) {
             addIssue({
               code: 'NO SID',
               severity: 'warn',
@@ -1130,7 +1163,8 @@ export const analyzeKmemDeparture = (
   }
 
   // 5. SOP 2-1-3 M03 Coordination & Altitude Restrictions
-  if (matchedSpec) {
+  // Skip M03 SID advice on disallowed RNAV SIDs for PROP (already flagged PROP≠RNAV)
+  if (matchedSpec && !(procedureKind === 'rnav-sid' && !isTurbojet)) {
     const procName =
       procedureKind === 'elvis'
         ? `ELVIS${ELVIS_CURRENT_NUMBER}.${matchedSpec.root}`
@@ -1188,8 +1222,8 @@ export const analyzeKmemDeparture = (
   let initialHeading: string | null = null;
 
   if (matchedSpec) {
-    gateGroup = flow === 'north' ? matchedSpec.northGroup : matchedSpec.southGroup;
     if (!isTurbojet) {
+      gateGroup = 'PROP';
       initialHeading =
         flow === 'north'
           ? side === 'WEST'
@@ -1199,6 +1233,7 @@ export const analyzeKmemDeparture = (
             ? '220'
             : '140';
     } else {
+      gateGroup = flow === 'north' ? matchedSpec.northGroup : matchedSpec.southGroup;
       initialHeading = flow === 'north' ? matchedSpec.northHeading : matchedSpec.southHeading;
     }
   } else if (isLocalIfr) {
@@ -1215,6 +1250,7 @@ export const analyzeKmemDeparture = (
     sector = sectorFromBearing(destBearing);
     side = sideFromBearing(destBearing);
     if (!isTurbojet) {
+      gateGroup = 'PROP';
       initialHeading =
         flow === 'north'
           ? side === 'WEST'

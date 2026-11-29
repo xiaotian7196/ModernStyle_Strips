@@ -161,7 +161,7 @@ export function KmemRouteAlert({ check, callsign, route }: Props) {
                 <dt>INIT ALT</dt>
                 <dd>
                   {check.initialAltitudeFt.toLocaleString()} FT{' '}
-                  <small>({check.isTurbojet ? 'JET' : 'NON-JET'})</small>
+                  <small>({check.isTurbojet ? 'JET' : 'PROP'})</small>
                 </dd>
               </div>
             </dl>
