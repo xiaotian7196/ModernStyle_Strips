@@ -46,6 +46,7 @@ export interface KeyboardContext {
   printerIndex: number;
   printerOpen: boolean;
   flightDataOpen: boolean;
+  historyOpen: boolean;
   facilityMenuOpen: boolean;
   shortcutsOpen: boolean;
   settingsOpen: boolean;
@@ -186,7 +187,14 @@ export function useStripsKeyboard(context: KeyboardContext): void {
           ctx.setEditing(null);
           return;
         }
-        if (ctx.printerOpen || ctx.flightDataOpen || ctx.facilityMenuOpen || ctx.shortcutsOpen || ctx.settingsOpen) {
+        if (
+          ctx.printerOpen ||
+          ctx.flightDataOpen ||
+          ctx.historyOpen ||
+          ctx.facilityMenuOpen ||
+          ctx.shortcutsOpen ||
+          ctx.settingsOpen
+        ) {
           ctx.closeOverlays();
           return;
         }

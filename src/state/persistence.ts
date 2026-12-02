@@ -32,6 +32,11 @@ export const loadState = (): AppState | null => {
     if (!state.facilities.length) return null;
     return {
       ...state,
+      history: [],
+      dismissedPlanIds: Array.isArray(state.dismissedPlanIds) ? state.dismissedPlanIds : [],
+      rackRemarks:
+        state.rackRemarks && typeof state.rackRemarks === 'object' ? state.rackRemarks : {},
+      skipNextSyncHistory: true,
       settings: { ...initialSettings(), ...state.settings },
     };
   } catch {
@@ -41,7 +46,12 @@ export const loadState = (): AppState | null => {
 
 export const saveState = (state: AppState): void => {
   try {
-    const payload: Persisted = { version: 2, savedAt: Date.now(), state };
+    const { history: _history, skipNextSyncHistory: _skip, ...persistentState } = state;
+    const payload: Persisted = {
+      version: 2,
+      savedAt: Date.now(),
+      state: { ...persistentState, history: [] },
+    };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {
     /* storage may be unavailable (private mode, quota) - ignore */

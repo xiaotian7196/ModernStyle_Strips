@@ -94,7 +94,7 @@ export function ShortcutsPanel({ onClose }: Props) {
 
         <footer className="modal__foot">
           <span className="modal__foot-note">
-            Right-click a live strip to offset or reprint it. Aircraft data cannot be edited or deleted locally.
+            Right-click a live strip to offset, reprint, or delete it. Departed and deleted strips are recorded in History.
           </span>
           <span className="modal__foot-spacer" />
           <button type="button" className="button button--secondary" onClick={onClose}>

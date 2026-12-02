@@ -35,6 +35,8 @@ interface Props {
   drag: DragState | null;
   live?: boolean;
   kmem?: KmemBoardContext;
+  rackRemarks: Record<string, string>;
+  onRackRemarkChange: (rackId: string, remark: string) => void;
   networkStatus: VatsimStatus;
   networkUpdatedAt: string | null;
   onRefresh: () => void;
@@ -85,6 +87,8 @@ export function BayBoard({
   drag,
   live = false,
   kmem,
+  rackRemarks,
+  onRackRemarkChange,
   networkStatus,
   networkUpdatedAt,
   onRefresh,
@@ -451,10 +455,32 @@ export function BayBoard({
               nodes.push(<div className="drop-line" key={`line-${rack.id}-end`} />);
             }
 
+            const remark = rackRemarks[rack.id] ?? '';
+
             return (
               <section className="rack" key={rack.id}>
                 <header className="rack__head">
                   <span className="rack__num">RACK {rackIndex + 1}</span>
+                  <input
+                    type="text"
+                    className={['rack__remark', remark.trim() ? 'has-value' : ''].filter(Boolean).join(' ')}
+                    value={remark}
+                    maxLength={40}
+                    placeholder="+ REMARK"
+                    aria-label={`Remark for rack ${rackIndex + 1}`}
+                    title={remark || `Custom remark for RACK ${rackIndex + 1}`}
+                    spellCheck={false}
+                    onClick={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onChange={(event) => onRackRemarkChange(rack.id, event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === 'Escape') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        event.currentTarget.blur();
+                      }
+                    }}
+                  />
                   <span className="rack__count">{rack.items.length}</span>
                 </header>
                 <div

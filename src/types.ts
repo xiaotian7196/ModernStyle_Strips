@@ -286,6 +286,29 @@ export interface EditingTarget {
   key: AnnotationKey | null;
 }
 
+export type HistoryReason = 'departed' | 'offline' | 'deleted';
+
+export interface HistoryEntry {
+  id: string;
+  facilityId: string;
+  strip: FullStrip;
+  hiddenAt: number;
+  reason: HistoryReason;
+  rackIndex?: number;
+  rackRemark?: string;
+  filing?: {
+    alternate: string;
+    cruiseTas: string;
+    enrouteTime: string;
+    fuelTime: string;
+  };
+  telemetry?: {
+    altitude: number;
+    groundspeed: number;
+    heading: number;
+  };
+}
+
 export interface AppState {
   facilities: Facility[];
   /** null renders the facility gate. */
@@ -293,6 +316,13 @@ export interface AppState {
   viewBayId: string;
   flightPlans: FlightPlan[];
   printer: PrinterEntry[];
+  history: HistoryEntry[];
+  /** Live flightPlanIds manually deleted by the controller while still on surface. */
+  dismissedPlanIds: string[];
+  /** Custom user remarks keyed by rack.id. */
+  rackRemarks: Record<string, string>;
+  /** Transient flag: skip archiving stale localStorage strips on the first sync of a new tab. */
+  skipNextSyncHistory?: boolean;
   selectedId: string | null;
   settings: Settings;
   vatsimSyncKey?: string;

@@ -18,7 +18,11 @@ interface Props {
   onOpenFacility: () => void;
   onTogglePrinter: () => void;
   onToggleTheme: () => void;
+  flightDataOpen: boolean;
   onOpenFlightData: () => void;
+  historyOpen: boolean;
+  historyCount: number;
+  onOpenHistory: () => void;
   onOpenShortcuts: () => void;
   settingsOpen: boolean;
   onOpenSettings: () => void;
@@ -39,7 +43,11 @@ export function Header({
   onOpenFacility,
   onTogglePrinter,
   onToggleTheme,
+  flightDataOpen,
   onOpenFlightData,
+  historyOpen,
+  historyCount,
+  onOpenHistory,
   onOpenShortcuts,
   settingsOpen,
   onOpenSettings,
@@ -138,7 +146,23 @@ export function Header({
           <span className="printer-button__badge">{badge}</span>
         </button>
 
-        <button type="button" className="header-button" onClick={onOpenFlightData} title="Read-only VATSIM aircraft data">
+        <button
+          type="button"
+          className={['header-button', historyOpen ? 'is-active' : ''].filter(Boolean).join(' ')}
+          onClick={onOpenHistory}
+          aria-pressed={historyOpen}
+          title="Departed & hidden aircraft history"
+        >
+          HISTORY{historyCount > 0 ? ` (${historyCount})` : ''}
+        </button>
+
+        <button
+          type="button"
+          className={['header-button', flightDataOpen ? 'is-active' : ''].filter(Boolean).join(' ')}
+          onClick={onOpenFlightData}
+          aria-pressed={flightDataOpen}
+          title="Read-only VATSIM aircraft data"
+        >
           VATSIM DATA
         </button>
 

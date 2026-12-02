@@ -31,6 +31,7 @@ import { BayBoard } from './components/BayBoard';
 import type { KmemBoardContext } from './components/BayBoard';
 import { PrinterPanel } from './components/PrinterPanel';
 import { FlightDataPanel } from './components/FlightDataPanel';
+import { HistoryPanel } from './components/HistoryPanel';
 import { FacilityPanel } from './components/FacilityPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ShortcutsPanel } from './components/ShortcutsPanel';
@@ -160,6 +161,7 @@ export default function App() {
   const [printerIndex, setPrinterIndex] = useState(0);
   const [facilityMenuOpen, setFacilityMenuOpen] = useState(false);
   const [flightDataOpen, setFlightDataOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState<EditingTarget | null>(null);
@@ -201,6 +203,7 @@ export default function App() {
       if (state.facilityId === airport.icao && state.facilities.some((candidate) => candidate.id === airport.icao && candidate.vatsim)) {
         setFacilityMenuOpen(false);
         setFlightDataOpen(false);
+        setHistoryOpen(false);
         setPrinterOpen(false);
         return;
       }
@@ -208,6 +211,7 @@ export default function App() {
       setPrinterIndex(0);
       setFacilityMenuOpen(false);
       setFlightDataOpen(false);
+      setHistoryOpen(false);
       setPrinterOpen(false);
       setMenu(null);
       sound('click');
@@ -254,6 +258,7 @@ export default function App() {
       airport: selectedAirport,
       airportAltitudeFt: airportInfo.info?.altitude_ft ?? null,
       aircraft: surfaceAircraft,
+      allPilots: network.data.pilots,
       syncKey: vatsimSyncKey,
       autoRunways: kmemAutoRunways,
     });
@@ -318,6 +323,49 @@ export default function App() {
     () => facilityPrinter.filter((entry) => queue === 'all' || entry.queue === queue),
     [facilityPrinter, queue],
   );
+
+  const facilityHistory = useMemo(
+    () => state.history.filter((entry) => entry.facilityId === state.facilityId),
+    [state.history, state.facilityId],
+  );
+
+  const activePlanIds = useMemo(
+    () => new Set(state.flightPlans.map((plan) => plan.id)),
+    [state.flightPlans],
+  );
+
+  const togglePrinter = useCallback((next?: boolean) => {
+    setPrinterOpen((current) => {
+      const open = next ?? !current;
+      if (open) {
+        setFlightDataOpen(false);
+        setHistoryOpen(false);
+      }
+      return open;
+    });
+  }, []);
+
+  const toggleFlightData = useCallback(() => {
+    setFlightDataOpen((current) => {
+      const open = !current;
+      if (open) {
+        setPrinterOpen(false);
+        setHistoryOpen(false);
+      }
+      return open;
+    });
+  }, []);
+
+  const toggleHistory = useCallback(() => {
+    setHistoryOpen((current) => {
+      const open = !current;
+      if (open) {
+        setPrinterOpen(false);
+        setFlightDataOpen(false);
+      }
+      return open;
+    });
+  }, []);
 
   const selectedItem = state.selectedId ? findItem(state.facilities, state.selectedId) : null;
 
@@ -574,6 +622,16 @@ export default function App() {
         notify('REFRESHING VATSIM NETWORK');
       },
     });
+    items.push({ label: '', separator: true });
+    items.push({
+      label: 'Delete strip',
+      danger: true,
+      onSelect: () => {
+        dispatch({ type: 'DELETE_ITEM', itemId: item.id });
+        sound('delete');
+        notify(`DELETED ${itemTitle(item)}`);
+      },
+    });
 
     setMenu({ x: event.clientX, y: event.clientY, title: itemTitle(item), items });
   };
@@ -675,6 +733,7 @@ export default function App() {
     printerIndex,
     printerOpen,
     flightDataOpen,
+    historyOpen,
     facilityMenuOpen,
     shortcutsOpen,
     settingsOpen,
@@ -683,11 +742,12 @@ export default function App() {
     closeOverlays: () => {
       setPrinterOpen(false);
       setFlightDataOpen(false);
+      setHistoryOpen(false);
       setFacilityMenuOpen(false);
       setShortcutsOpen(false);
       setSettingsOpen(false);
     },
-    setPrinterOpen,
+    setPrinterOpen: togglePrinter,
     setPrinterIndex,
     setShortcutsOpen,
     setFacilityMenuOpen,
@@ -787,20 +847,24 @@ export default function App() {
           metar.refresh();
         }}
         onOpenFacility={() => setFacilityMenuOpen(true)}
-        onTogglePrinter={() => setPrinterOpen((open) => !open)}
+        onTogglePrinter={() => togglePrinter()}
         onToggleTheme={() =>
           dispatch({
             type: 'SET_SETTINGS',
             patch: { theme: state.settings.theme === 'dark' ? 'light' : 'dark' },
           })
         }
-        onOpenFlightData={() => setFlightDataOpen((open) => !open)}
+        flightDataOpen={flightDataOpen}
+        onOpenFlightData={toggleFlightData}
+        historyOpen={historyOpen}
+        historyCount={facilityHistory.length}
+        onOpenHistory={toggleHistory}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         settingsOpen={settingsOpen}
         onOpenSettings={() => setSettingsOpen((open) => !open)}
       />
 
-      <main className={['workspace', printerOpen || flightDataOpen ? 'has-panel' : ''].filter(Boolean).join(' ')}>
+      <main className={['workspace', printerOpen || flightDataOpen || historyOpen ? 'has-panel' : ''].filter(Boolean).join(' ')}>
         <BayBoard
           bay={currentBay}
           facility={displayFacility ?? facility}
@@ -809,6 +873,10 @@ export default function App() {
           drag={drag}
           live
           kmem={kmemBoardContext}
+          rackRemarks={state.rackRemarks}
+          onRackRemarkChange={(rackId, remark) =>
+            dispatch({ type: 'SET_RACK_REMARK', rackId, remark })
+          }
           networkStatus={network.status}
           networkUpdatedAt={network.data?.general.update_timestamp ?? null}
           onRefresh={network.refresh}
@@ -879,6 +947,25 @@ export default function App() {
             onClose={() => setFlightDataOpen(false)}
           />
         )}
+        {historyOpen && (
+          <HistoryPanel
+            facility={displayFacility ?? facility}
+            entries={facilityHistory}
+            activePlanIds={activePlanIds}
+            onRestore={(entryId) => {
+              const target = facilityHistory.find((entry) => entry.id === entryId);
+              dispatch({ type: 'RESTORE_HISTORY', entryId });
+              sound('print');
+              notify(`RESTORED ${target?.strip.data.callsign || 'STRIP'}`);
+            }}
+            onClear={() => {
+              dispatch({ type: 'CLEAR_HISTORY', facilityId: facility.id });
+              sound('delete');
+              notify(`HISTORY CLEARED / ${facility.id}`);
+            }}
+            onClose={() => setHistoryOpen(false)}
+          />
+        )}
       </main>
 
       <footer className="statusbar">
@@ -916,10 +1003,13 @@ export default function App() {
         </div>
 
         <div className="statusbar__right">
-          <button type="button" onClick={() => setFlightDataOpen((open) => !open)}>
+          <button type="button" onClick={toggleHistory}>
+            HISTORY{facilityHistory.length > 0 ? ` (${facilityHistory.length})` : ''}
+          </button>
+          <button type="button" onClick={toggleFlightData}>
             VATSIM DATA
           </button>
-          <button type="button" onClick={() => setPrinterOpen((open) => !open)}>
+          <button type="button" onClick={() => togglePrinter()}>
             PRINTER <kbd>TAB</kbd>
           </button>
           <button type="button" onClick={() => setShortcutsOpen(true)}>
@@ -950,6 +1040,7 @@ export default function App() {
             setFacilityMenuOpen(false);
             setPrinterOpen(false);
             setFlightDataOpen(false);
+            setHistoryOpen(false);
           }}
           onClose={() => setFacilityMenuOpen(false)}
         />

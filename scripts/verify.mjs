@@ -109,7 +109,8 @@ let failFeed = false;
 
 const run = async () => {
   const browser = await chromium.launch({ executablePath: EDGE, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+  const context = await browser.newContext({ viewport: { width: 1500, height: 950 } });
+  const page = await context.newPage();
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
@@ -275,6 +276,14 @@ const run = async () => {
   await page.locator('.rwy-picker__btn', { hasText: '22R' }).click();
   check('selecting departure runway updates Box 12', (await dal.locator('.anno[data-anno="12"]').innerText()).includes('22R'));
 
+  const rack1Remark = page.getByRole('textbox', { name: 'Remark for rack 1' });
+  const rack2Remark = page.getByRole('textbox', { name: 'Remark for rack 2' });
+  check('each rack has a custom remark input', (await page.locator('.rack__remark').count()) === 4);
+  await rack1Remark.fill('RWY 22R 离场');
+  await rack1Remark.press('Enter');
+  await rack2Remark.fill('HOLD SHORT A');
+  await rack2Remark.press('Enter');
+
   feed.pilots = feed.pilots.filter((candidate) => candidate.callsign !== 'AAL456');
   feed.pilots.push(pilot('CPA321', 1007, 42.366, -71.004, 19, 8, flightPlan('KBOS', 'KORD', 'CRJ9')));
   feed.general.update_timestamp = new Date(Date.now() + 2000).toISOString();
@@ -285,6 +294,79 @@ const run = async () => {
   check('refresh adds new surface aircraft', (await page.locator('.strip', { hasText: 'CPA321' }).count()) === 1);
   check('refresh preserves local annotations', (await dal.locator('.anno[data-anno="10"]').innerText()).includes('TAXI'));
   check('refresh preserves Box 12 departure runway', (await dal.locator('.anno[data-anno="12"]').innerText()).includes('22R'));
+  check(
+    'refresh preserves custom rack remarks',
+    (await rack1Remark.inputValue()) === 'RWY 22R 离场' && (await rack2Remark.inputValue()) === 'HOLD SHORT A',
+  );
+
+  // Simulate CPA321 taking off (remains in VATSIM feed as airborne)
+  const cpa = feed.pilots.find((candidate) => candidate.callsign === 'CPA321');
+  if (cpa) {
+    cpa.altitude = 1850;
+    cpa.groundspeed = 152;
+    cpa.heading = 225;
+  }
+  feed.general.update_timestamp = new Date(Date.now() + 3000).toISOString();
+  await page.locator('.network-chip').click();
+  await page.waitForFunction(() => !Array.from(document.querySelectorAll('.strip__callsign')).some((node) => node.textContent === 'CPA321'));
+  await page.locator('.header-button', { hasText: 'HISTORY' }).click();
+  await page.waitForSelector('.panel--history');
+  const historyText = await page.locator('.panel--history').innerText();
+  check(
+    'history records airborne departed aircraft with telemetry',
+    historyText.includes('CPA321') &&
+      historyText.includes('DEPARTED') &&
+      historyText.includes('1850FT') &&
+      historyText.includes('152KT'),
+  );
+  check(
+    'history records aircraft removed from surface feed',
+    historyText.includes('AAL456') && historyText.includes('OFFLINE'),
+  );
+  await page.waitForTimeout(220);
+  const storageCheck = await page.evaluate(() => {
+    const localRaw = window.localStorage.getItem('modern-strips.state.v2');
+    const localHistory = localRaw ? JSON.parse(localRaw)?.state?.history ?? [] : [];
+    return { localCount: localHistory.length, sessionKeys: window.sessionStorage.length };
+  });
+  check(
+    'history is kept purely in memory (neither localStorage nor sessionStorage)',
+    storageCheck.localCount === 0 && storageCheck.sessionKeys === 0,
+    JSON.stringify(storageCheck),
+  );
+  await page.locator('.panel__close').click();
+
+  // Right-click strip -> Delete strip, persists across refresh, and can be restored from History
+  await dal.click({ button: 'right' });
+  await page.waitForSelector('.menu');
+  await page.locator('.menu__item', { hasText: 'Delete strip' }).click();
+  check('right-click Delete strip removes aircraft from bay', (await page.locator('.strip', { hasText: 'DAL123' }).count()) === 0);
+  feed.general.update_timestamp = new Date(Date.now() + 3500).toISOString();
+  await page.locator('.network-chip').click();
+  await page.waitForTimeout(250);
+  check('deleted strip stays hidden after VATSIM refresh', (await page.locator('.strip', { hasText: 'DAL123' }).count()) === 0);
+  await page.locator('.header-button', { hasText: 'HISTORY' }).click();
+  await page.waitForSelector('.panel--history');
+  await page.getByRole('tab', { name: /DELETED/ }).click();
+  const deletedRow = page.locator('.history-row', { hasText: 'DAL123' });
+  check(
+    'deleted strip appears in History DELETED tab with annotations',
+    (await deletedRow.count()) === 1 &&
+      (await deletedRow.innerText()).includes('TAXI') &&
+      (await deletedRow.innerText()).includes('22R'),
+  );
+  await deletedRow.getByRole('button', { name: 'RESTORE TO BAY' }).click();
+  check('restoring deleted strip returns it to bay with annotations', (await dal.locator('.anno[data-anno="10"]').innerText()).includes('TAXI'));
+  await page.locator('.panel__close').click();
+
+  // Re-add CPA321 on ground so remaining checks see 3 strips (DAL123, UNO1, CPA321)
+  if (cpa) {
+    cpa.altitude = 19;
+    cpa.groundspeed = 8;
+  }
+  feed.general.update_timestamp = new Date(Date.now() + 3800).toISOString();
+  await page.locator('.network-chip').click();
+  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 3);
 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.waitForSelector('[aria-label="Settings"]');
@@ -376,6 +458,66 @@ const run = async () => {
   await page.waitForSelector('.rwy-picker');
   check('Shift+Tab in 8A steps back to Box 12', (await page.locator('.rwy-picker__input').inputValue()) === '35/B');
   await page.keyboard.press('Escape');
+
+  // Wait for debounced localStorage save, then verify a brand-new tab starts with empty history
+  // and does not archive stale strips (SWA100) left over from the previous tab.
+  await page.waitForTimeout(250);
+  const freshTab = await context.newPage();
+  await freshTab.route('**/v3/vatsim-data.json', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({
+        ...feed,
+        general: { ...feed.general, update_timestamp: new Date(Date.now() + 9000).toISOString() },
+        pilots: feed.pilots.filter((candidate) => candidate.callsign !== 'SWA100'),
+      }),
+    }),
+  );
+  await freshTab.route('**/vatspy-data-project/master/VATSpy.dat', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/plain',
+      headers: { 'access-control-allow-origin': '*' },
+      body: vatspy,
+    }),
+  );
+  await freshTab.route('**/api/v2/aip/airports/*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({
+        data: {
+          icao: 'KMHT',
+          iata: 'MHT',
+          name: 'KMHT Test International Airport',
+          altitude_m: 61,
+          altitude_ft: 200,
+          transition_alt: 18000,
+          transition_level: 'FL180',
+          city: 'KMHT',
+          country: 'Test',
+          division_id: 'TEST',
+          stations: [],
+        },
+      }),
+    }),
+  );
+  await freshTab.route('https://metar.vatsim.net/*', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' }, body: '' }),
+  );
+  await freshTab.goto(BASE, { waitUntil: 'networkidle' });
+  await freshTab.waitForSelector('.facility-chip__id');
+  await freshTab.waitForSelector('.bay__live-empty');
+  await freshTab.locator('.header-button', { hasText: 'HISTORY' }).click();
+  await freshTab.waitForSelector('.panel--history');
+  check(
+    'new tab clears history and ignores stale strips from closed tab',
+    (await freshTab.locator('.history-row').count()) === 0,
+  );
+  await freshTab.close();
 
   await page.locator('.facility-chip').click();
   await page.getByRole('button', { name: 'FULL AIRPORT LIST' }).click();

@@ -6,6 +6,7 @@ import type {
   Facility,
   FlightPlan,
   FullStrip,
+  HistoryEntry,
   Item,
   PrinterEntry,
   PrinterQueue,
@@ -13,11 +14,37 @@ import type {
   Settings,
   StripSnapshot,
 } from '../types';
-import { emptyAnnotations } from '../types';
+import { emptyAnnotations, isFullStrip } from '../types';
 import { adaptVatsimAircraft, vatsimSnapshotData } from '../lib/vatsim';
-import type { SurfaceAircraft, VatsimAirport } from '../lib/vatsim';
+import type { SurfaceAircraft, VatsimAirport, VatsimPilot } from '../lib/vatsim';
 import { snapshotFromPlan } from '../lib/format';
 import { uid } from '../lib/id';
+
+// shortcut: capped at 80 compact in-memory entries per airport session, raise if long shifts need deeper audit
+const MAX_HISTORY = 80;
+
+const compactHistoryEntry = (
+  strip: FullStrip,
+  meta: Omit<HistoryEntry, 'id' | 'strip' | 'filing'>,
+): HistoryEntry => {
+  const { vatsim, ...lightData } = strip.data;
+  const fp = vatsim?.flight_plan;
+  const filing =
+    fp && (fp.alternate || fp.cruise_tas || fp.enroute_time || fp.fuel_time)
+      ? {
+          alternate: fp.alternate,
+          cruiseTas: fp.cruise_tas,
+          enrouteTime: fp.enroute_time,
+          fuelTime: fp.fuel_time,
+        }
+      : undefined;
+  return {
+    id: uid('hist'),
+    ...meta,
+    ...(filing ? { filing } : {}),
+    strip: { ...strip, data: lightData },
+  };
+};
 
 /* ------------------------------------------------------------------ *
  * Factories
@@ -247,6 +274,9 @@ export const createInitialState = (): AppState => ({
   viewBayId: '',
   flightPlans: [],
   printer: [],
+  history: [],
+  dismissedPlanIds: [],
+  rackRemarks: {},
   selectedId: null,
   settings: initialSettings(),
 });
@@ -263,6 +293,7 @@ export type Action =
       airport: VatsimAirport;
       airportAltitudeFt: number | null;
       aircraft: SurfaceAircraft[];
+      allPilots?: VatsimPilot[];
       syncKey: string;
       autoRunways?: Record<string, string>;
     }
@@ -273,6 +304,9 @@ export type Action =
   | { type: 'MOVE_ITEM'; itemId: string; bayId: string; rackId: string; index: number }
   | { type: 'PUSH_ITEM'; itemId: string; bayId: string }
   | { type: 'DELETE_ITEM'; itemId: string }
+  | { type: 'RESTORE_HISTORY'; entryId: string }
+  | { type: 'CLEAR_HISTORY'; facilityId?: string }
+  | { type: 'SET_RACK_REMARK'; rackId: string; remark: string }
   | { type: 'TOGGLE_OFFSET'; itemId: string; left?: boolean }
   | { type: 'SET_ANNOTATION'; itemId: string; key: AnnotationKey; value: string; runwayManual?: boolean }
   | { type: 'SET_HALF_TEXT'; itemId: string; text: string }
@@ -314,11 +348,21 @@ const printPlan = (state: AppState, plan: FlightPlan): PrinterEntry[] => {
   return [makePrinterEntry(strip), ...printer];
 };
 
+const hasPlanStripInFacilities = (facilities: Facility[], planId: string): boolean =>
+  facilities.some((facility) =>
+    facility.bays.some((bay) =>
+      bay.racks.some((rack) =>
+        rack.items.some((item) => isFullStrip(item) && item.data.flightPlanId === planId),
+      ),
+    ),
+  );
+
 const syncVatsim = (
   state: AppState,
   airport: VatsimAirport,
   airportAltitudeFt: number | null,
   aircraft: SurfaceAircraft[],
+  allPilots: VatsimPilot[] | undefined,
   syncKey: string,
   autoRunways?: Record<string, string>,
 ): AppState => {
@@ -330,7 +374,7 @@ const syncVatsim = (
   const existing = new Map<string, FullStrip>();
   for (const rack of bay.racks) {
     for (const item of rack.items) {
-      if (item.kind === 'departure' || item.kind === 'arrival' || item.kind === 'blank') {
+      if (isFullStrip(item)) {
         existing.set(item.data.flightPlanId, item);
       }
     }
@@ -363,21 +407,55 @@ const syncVatsim = (
     strips.set(plan.id, strip);
   }
 
+  const pilotsByPlanId = allPilots
+    ? new Map(allPilots.map((pilot) => [`vatsim-${pilot.cid}-${pilot.callsign.toUpperCase()}`, pilot]))
+    : null;
+  const hiddenNow = Date.now();
+  const recordedHiddenIds = new Set<string>();
+  const newlyHidden: HistoryEntry[] = [];
+
   const placed = new Set<string>();
-  const racks = bay.racks.map((rack) => {
+  const racks = bay.racks.map((rack, rackIndex) => {
     const items: Item[] = [];
     for (const item of rack.items) {
       if (item.kind === 'separator' || item.kind === 'half') continue;
       const replacement = strips.get(item.data.flightPlanId);
-      if (!replacement) continue;
+      if (!replacement) {
+        const planId = item.data.flightPlanId;
+        if (!state.skipNextSyncHistory && planId && !recordedHiddenIds.has(planId)) {
+          recordedHiddenIds.add(planId);
+          const airbornePilot = pilotsByPlanId?.get(planId);
+          const remark = state.rackRemarks[rack.id]?.trim();
+          newlyHidden.push(
+            compactHistoryEntry(item, {
+              facilityId: facility.id,
+              hiddenAt: hiddenNow,
+              reason: pilotsByPlanId ? (airbornePilot ? 'departed' : 'offline') : 'departed',
+              rackIndex: rackIndex + 1,
+              ...(remark ? { rackRemark: remark } : {}),
+              ...(airbornePilot
+                ? {
+                    telemetry: {
+                      altitude: airbornePilot.altitude,
+                      groundspeed: airbornePilot.groundspeed,
+                      heading: airbornePilot.heading,
+                    },
+                  }
+                : {}),
+            }),
+          );
+        }
+        continue;
+      }
       items.push(replacement);
       placed.add(replacement.id);
     }
     return { ...rack, items };
   });
 
+  const dismissed = new Set(state.dismissedPlanIds);
   for (const plan of plans) {
-    if (placed.has(plan.id)) continue;
+    if (placed.has(plan.id) || dismissed.has(plan.id)) continue;
     const strip = strips.get(plan.id);
     const rack =
       state.settings.newStripMode === 'single'
@@ -399,13 +477,20 @@ const syncVatsim = (
     if (!strip) return [];
     return [{ ...entry, strip, queue: strip.kind === 'arrival' ? 'arrival' as const : 'departure' as const }];
   });
+  const nextDismissed = state.dismissedPlanIds.filter((id) => plansById.has(id));
+  const history = newlyHidden.length
+    ? [...newlyHidden, ...state.history].slice(0, MAX_HISTORY)
+    : state.history;
 
   return {
     ...state,
     facilities,
     flightPlans: plans,
     printer,
-    selectedId: state.selectedId && strips.has(state.selectedId) ? state.selectedId : null,
+    history,
+    dismissedPlanIds: nextDismissed,
+    skipNextSyncHistory: false,
+    selectedId: state.selectedId && strips.has(state.selectedId) && !dismissed.has(state.selectedId) ? state.selectedId : null,
     vatsimSyncKey: syncKey,
   };
 };
@@ -433,6 +518,9 @@ export const reducer = (state: AppState, action: Action): AppState => {
         viewBayId: firstBay?.id ?? '',
         flightPlans: [],
         printer: [],
+        history: [],
+        dismissedPlanIds: [],
+        skipNextSyncHistory: false,
         selectedId: null,
         vatsimSyncKey: undefined,
       };
@@ -444,6 +532,7 @@ export const reducer = (state: AppState, action: Action): AppState => {
         action.airport,
         action.airportAltitudeFt,
         action.aircraft,
+        action.allPilots,
         action.syncKey,
         action.autoRunways,
       );
@@ -466,7 +555,7 @@ export const reducer = (state: AppState, action: Action): AppState => {
     }
 
     case 'LEAVE_FACILITY':
-      return { ...state, facilityId: null, selectedId: null };
+      return { ...state, facilityId: null, selectedId: null, history: [] };
 
     case 'VIEW_BAY':
       return { ...state, viewBayId: action.bayId, selectedId: null };
@@ -501,11 +590,85 @@ export const reducer = (state: AppState, action: Action): AppState => {
     case 'DELETE_ITEM': {
       const location = locateItem(state.facilities, action.itemId);
       if (!location) return state;
+      const item = findItem(state.facilities, action.itemId);
+      const facilities = removeItemFrom(state.facilities, action.itemId);
+      let dismissedPlanIds = state.dismissedPlanIds;
+      let history = state.history;
+
+      if (item && isFullStrip(item) && item.data.flightPlanId) {
+        const planId = item.data.flightPlanId;
+        if (!hasPlanStripInFacilities(facilities, planId)) {
+          if (!dismissedPlanIds.includes(planId)) {
+            dismissedPlanIds = [...dismissedPlanIds, planId];
+          }
+          const remark = state.rackRemarks[location.rackId]?.trim();
+          const entry = compactHistoryEntry(item, {
+            facilityId: location.facilityId,
+            hiddenAt: Date.now(),
+            reason: 'deleted',
+            rackIndex: location.rackIndex + 1,
+            ...(remark ? { rackRemark: remark } : {}),
+          });
+          history = [entry, ...history].slice(0, MAX_HISTORY);
+        }
+      }
+
       return {
         ...state,
-        facilities: removeItemFrom(state.facilities, action.itemId),
+        facilities,
+        dismissedPlanIds,
+        history,
         selectedId: state.selectedId === action.itemId ? null : state.selectedId,
       };
+    }
+
+    case 'RESTORE_HISTORY': {
+      const entry = state.history.find((candidate) => candidate.id === action.entryId);
+      if (!entry) return state;
+      const planId = entry.strip.data.flightPlanId;
+      const dismissedPlanIds = state.dismissedPlanIds.filter((id) => id !== planId);
+      const history = state.history.filter((candidate) => candidate.id !== entry.id);
+      let facilities = state.facilities;
+      let selectedId = state.selectedId;
+
+      if (entry.facilityId === state.facilityId) {
+        const bay = getBay(state, state.viewBayId);
+        const alreadyOnBoard = planId ? hasPlanStripInFacilities(facilities, planId) : false;
+        if (bay && !alreadyOnBoard) {
+          const rack = clampRack(bay, entry.rackIndex ?? state.settings.defaultRack);
+          if (rack) {
+            const livePlan = planId ? state.flightPlans.find((candidate) => candidate.id === planId) : undefined;
+            const restoredStrip: FullStrip = livePlan?.vatsim
+              ? { ...entry.strip, data: { ...entry.strip.data, vatsim: livePlan.vatsim } }
+              : entry.strip;
+            facilities = insertItemInto(facilities, bay.id, rack.id, 0, restoredStrip);
+            selectedId = restoredStrip.id;
+          }
+        }
+      }
+
+      return {
+        ...state,
+        facilities,
+        dismissedPlanIds,
+        history,
+        selectedId,
+      };
+    }
+
+    case 'CLEAR_HISTORY':
+      return {
+        ...state,
+        history: action.facilityId
+          ? state.history.filter((entry) => entry.facilityId !== action.facilityId)
+          : [],
+      };
+
+    case 'SET_RACK_REMARK': {
+      const next = { ...state.rackRemarks };
+      if (action.remark) next[action.rackId] = action.remark;
+      else delete next[action.rackId];
+      return { ...state, rackRemarks: next };
     }
 
     case 'TOGGLE_OFFSET':
@@ -690,9 +853,11 @@ export const reducer = (state: AppState, action: Action): AppState => {
         action.index ?? 0,
         entry.strip,
       );
+      const planId = entry.strip.data.flightPlanId;
       return {
         ...state,
         facilities,
+        dismissedPlanIds: planId ? state.dismissedPlanIds.filter((id) => id !== planId) : state.dismissedPlanIds,
         printer: state.printer.filter((candidate) => candidate.id !== entry.id),
         selectedId: entry.strip.id,
       };

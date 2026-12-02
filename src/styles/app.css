@@ -742,7 +742,8 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 10px;
+  gap: 8px;
+  padding: 5px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
   font-family: var(--mono);
@@ -751,7 +752,46 @@ kbd {
   color: var(--muted);
 }
 
+.rack__num {
+  flex: none;
+  white-space: nowrap;
+}
+
+.rack__remark {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: calc(9px * var(--font-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  outline: none;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.rack__remark:hover {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.rack__remark.has-value {
+  border-color: color-mix(in srgb, var(--line) 85%, transparent);
+  background: var(--surface);
+  color: var(--pink);
+}
+
+.rack__remark:focus {
+  border-color: var(--pink);
+  background: var(--bg);
+  color: var(--text);
+}
+
 .rack__count {
+  flex: none;
   color: var(--text);
   font-weight: 700;
 }
@@ -1498,7 +1538,8 @@ kbd {
   }
 }
 
-.panel--data {
+.panel--data,
+.panel--history {
   overflow-y: auto;
 }
 
@@ -1556,6 +1597,10 @@ kbd {
   grid-template-columns: 1fr 1fr;
   border-bottom: 1px solid var(--line);
   flex: none;
+}
+
+.tabs--3 {
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .tabs button {
@@ -3976,6 +4021,135 @@ body.is-dragging {
   border-color: var(--orange);
   background: color-mix(in srgb, var(--orange) 15%, transparent);
   color: var(--orange);
+}
+
+/* --------------------------- history panel ----------------------------- */
+
+.history-clear {
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.history-clear:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.history-clear:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.history-row__time {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: calc(8px * var(--font-scale));
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-row__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-family: var(--mono);
+  font-size: calc(8px * var(--font-scale));
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.history-telemetry {
+  color: var(--green);
+}
+
+.history-route {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  min-width: 0;
+}
+
+.history-route span {
+  flex: none;
+  font-size: calc(7px * var(--font-scale));
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.history-route code {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: calc(8.5px * var(--font-scale));
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-annos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.history-anno-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: calc(8px * var(--font-scale));
+}
+
+.history-anno-chip em {
+  font-style: normal;
+  font-size: calc(7px * var(--font-scale));
+  color: var(--muted);
+}
+
+.history-anno-chip b {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.history-row__gone {
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.history-empty {
+  line-height: 1.6;
+}
+
+.pill--history-departed {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.pill--history-offline {
+  border-color: var(--orange);
+  color: var(--orange);
+}
+
+.pill--history-deleted {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 /* ------------------------- font scale setting -------------------------- */
