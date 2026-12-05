@@ -185,6 +185,14 @@ export interface SurfaceAircraft {
   distanceNm: number;
 }
 
+export interface AirportAtisInfo {
+  callsign: string;
+  code: string;
+  role: 'ARR' | 'DEP' | null;
+  frequency: string;
+  text: string;
+}
+
 interface AirportIndex {
   byId: Map<string, VatsimAirport>;
   byAlias: Map<string, VatsimAirport[]>;
@@ -358,6 +366,53 @@ const controllerAirport = (
   const aliases = index.byAlias.get(code);
   if (!aliases?.length) return null;
   return aliases.find((candidate) => isUnitedStatesAirport(candidate.icao)) ?? aliases[0] ?? null;
+};
+
+const parseAtisCode = (station: VatsimController): string | null => {
+  const direct = station.atis_code?.trim().toUpperCase() ?? '';
+  if (/^[A-Z]$/.test(direct)) return direct;
+  const text = (station.text_atis ?? []).join(' ');
+  const match = text.match(/\bINFO(?:RMATION)?\s+([A-Z])\b/i);
+  return match?.[1] ? match[1].toUpperCase() : null;
+};
+
+const parseAtisRole = (callsign: string): 'ARR' | 'DEP' | null => {
+  const mid = callsign.toUpperCase().split('_').slice(1, -1);
+  if (mid.includes('D') || mid.includes('DEP')) return 'DEP';
+  if (mid.includes('A') || mid.includes('ARR')) return 'ARR';
+  return null;
+};
+
+export const extractAirportAtis = (
+  atisList: readonly VatsimController[] | undefined,
+  index: AirportIndex,
+  icao: string,
+): AirportAtisInfo[] => {
+  if (!atisList?.length || !icao) return [];
+  const upperIcao = icao.toUpperCase();
+  const seen = new Set<string>();
+  const results: AirportAtisInfo[] = [];
+
+  for (const station of atisList) {
+    const airport = controllerAirport(station.callsign, index, true);
+    if (!airport || airport.icao !== upperIcao) continue;
+    const code = parseAtisCode(station);
+    if (!code) continue;
+    const role = parseAtisRole(station.callsign);
+    const dedupeKey = `${role ?? ''}:${code}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    results.push({
+      callsign: station.callsign.toUpperCase(),
+      code,
+      role,
+      frequency: station.frequency,
+      text: (station.text_atis ?? []).join(' ').trim(),
+    });
+  }
+
+  const order = (role: AirportAtisInfo['role']): number => (role === null ? 0 : role === 'DEP' ? 1 : 2);
+  return results.sort((left, right) => order(left.role) - order(right.role) || left.callsign.localeCompare(right.callsign));
 };
 
 export const buildAirportOptions = (

@@ -1,11 +1,13 @@
 import type { Facility } from '../types';
 import type { DragState } from '../hooks/useDragController';
 import type { VatsimMetarState, VatsimStatus } from '../hooks/useVatsimNetwork';
+import type { AirportAtisInfo } from '../lib/vatsim';
 import { parseMetarSummary } from '../lib/vatsim';
 
 interface Props {
   facility: Facility;
   metar: VatsimMetarState;
+  atis: readonly AirportAtisInfo[];
   printerCounts: { departure: number; arrival: number };
   printerOpen: boolean;
   drag: DragState | null;
@@ -31,6 +33,7 @@ interface Props {
 export function Header({
   facility,
   metar,
+  atis,
   printerCounts,
   printerOpen,
   drag,
@@ -70,6 +73,17 @@ export function Header({
         ? metar.error ?? 'METAR UNAVAILABLE (CLICK TO RETRY)'
         : `NO METAR REPORTED FOR ${facility.id}`);
   const category = metarSummary.flightCategory;
+  const atisTooltip = atis
+    .map((entry) =>
+      [
+        `${entry.callsign}${entry.frequency ? ` (${entry.frequency})` : ''} · INFO ${entry.code}`,
+        entry.text,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
+    .join('\n\n');
+  const metarTooltip = [metar.raw, atisTooltip, 'Click to refresh METAR'].filter(Boolean).join('\n\n');
 
   return (
     <header className="header">
@@ -102,12 +116,26 @@ export function Header({
           .filter(Boolean)
           .join(' ')}
         onClick={metar.refresh}
-        title={metar.raw ? `${metar.raw}\n\nClick to refresh METAR` : 'Click to refresh METAR'}
+        title={metarTooltip}
         aria-label={`Current METAR for ${facility.id}`}
       >
         <span className="metar-bar__label">METAR</span>
         {category && (
           <span className={`metar-bar__cat metar-bar__cat--${category.toLowerCase()}`}>{category}</span>
+        )}
+        {atis.length > 0 && (
+          <span
+            className="metar-bar__atis"
+            aria-label={`ATIS info ${atis.map((entry) => `${entry.role ? `${entry.role} ` : ''}${entry.code}`).join(', ')}`}
+          >
+            <span className="metar-bar__atis-tag">ATIS</span>
+            {atis.map((entry) => (
+              <strong className="metar-bar__atis-code" key={entry.callsign}>
+                {entry.role ? <small>{entry.role}</small> : null}
+                {entry.code}
+              </strong>
+            ))}
+          </span>
         )}
         <span className="metar-bar__raw">{metarText}</span>
         {metarSummary.altimeter && <span className="metar-bar__alt">{metarSummary.altimeter}</span>}

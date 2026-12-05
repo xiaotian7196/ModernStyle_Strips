@@ -227,6 +227,38 @@ const run = async () => {
       metarBarText.includes('A2974'),
     metarBarText.replace(/\s+/g, ' '),
   );
+  check('METAR bar omits ATIS badge when airport has no active ATIS', (await page.locator('.metar-bar__atis').count()) === 0);
+
+  // Verify ATIS INFO letter display in the weather bar (combined, split DEP/ARR, and text fallback)
+  feed.atis.push({
+    ...controller('KBOS_ATIS', 2010, '135.000'),
+    atis_code: 'K',
+    text_atis: ['BOS ATIS INFO K 0754Z. 27012G20KT 10SM BKN044 09/03 A2974.'],
+  });
+  feed.general.update_timestamp = new Date(Date.now() + 500).toISOString();
+  await page.locator('.network-chip').click();
+  await page.waitForSelector('.metar-bar__atis');
+  const combinedAtisText = (await page.locator('.metar-bar__atis').innerText()).replace(/\s+/g, ' ').trim();
+  check('METAR bar displays active ATIS INFO letter', combinedAtisText === 'ATIS K', combinedAtisText);
+
+  feed.atis = feed.atis.filter((station) => station.callsign !== 'KBOS_ATIS');
+  feed.atis.push(
+    { ...controller('KBOS_D_ATIS', 2011, '135.000'), atis_code: 'M', text_atis: ['BOS DEP ATIS INFO M'] },
+    { ...controller('KBOS_A_ATIS', 2012, '135.050'), atis_code: '', text_atis: ['BOS ARR ATIS INFO N'] },
+  );
+  feed.general.update_timestamp = new Date(Date.now() + 900).toISOString();
+  await page.locator('.network-chip').click();
+  await page.waitForFunction(() => document.querySelector('.metar-bar__atis')?.textContent?.includes('M'));
+  const splitAtisText = (await page.locator('.metar-bar__atis').innerText()).replace(/\s+/g, ' ').trim();
+  check(
+    'METAR bar displays split DEP/ARR ATIS letters including text_atis fallback',
+    splitAtisText.includes('DEP') && splitAtisText.includes('M') && splitAtisText.includes('ARR') && splitAtisText.includes('N'),
+    splitAtisText,
+  );
+  feed.atis = feed.atis.filter((station) => !station.callsign.startsWith('KBOS_'));
+  feed.general.update_timestamp = new Date(Date.now() + 1200).toISOString();
+  await page.locator('.network-chip').click();
+  await page.waitForFunction(() => !document.querySelector('.metar-bar__atis'));
   const rackScrollInfo = await page.evaluate(() => {
     const bayScroll = document.querySelector('.bay__scroll');
     const racks = Array.from(document.querySelectorAll('.rack__items'));

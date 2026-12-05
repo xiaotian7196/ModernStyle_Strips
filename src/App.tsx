@@ -11,7 +11,7 @@ import {
 } from './state/store';
 import { loadState, saveState, clearStoredState, loadLastFacility, saveLastFacility } from './state/persistence';
 import { playSound } from './lib/sound';
-import { adaptVatsimAircraft, createAirportIndex, deriveSurfaceAircraft } from './lib/vatsim';
+import { adaptVatsimAircraft, createAirportIndex, deriveSurfaceAircraft, extractAirportAtis } from './lib/vatsim';
 import {
   KMEM_ICAO,
   analyzeKmemDeparture,
@@ -79,6 +79,10 @@ export default function App() {
   const airportInfo = useVatsimAirportInfo(state.facilityId);
   const metar = useVatsimMetar(state.facilityId);
   const airportIndex = useMemo(() => createAirportIndex(network.airports), [network.airports]);
+  const airportAtis = useMemo(
+    () => (state.facilityId ? extractAirportAtis(network.data?.atis, airportIndex, state.facilityId) : []),
+    [network.data?.atis, airportIndex, state.facilityId],
+  );
   const selectedAirport = useMemo(
     () => network.eligibleAirports.find((airport) => airport.icao === state.facilityId) ?? null,
     [network.eligibleAirports, state.facilityId],
@@ -834,6 +838,7 @@ export default function App() {
       <Header
         facility={displayFacility ?? facility}
         metar={metar}
+        atis={airportAtis}
         printerCounts={printerCounts}
         printerOpen={printerOpen}
         drag={drag}

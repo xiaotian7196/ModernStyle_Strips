@@ -293,6 +293,41 @@ kbd {
   color: var(--pink);
 }
 
+.metar-bar__atis {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border: 1px solid var(--orange);
+  background: color-mix(in srgb, var(--orange) 14%, var(--surface));
+  font-family: var(--mono);
+  line-height: 1;
+}
+
+.metar-bar__atis-tag {
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--orange);
+}
+
+.metar-bar__atis-code {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 900;
+  color: var(--text);
+}
+
+.metar-bar__atis-code small {
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
 .metar-bar__raw {
   flex: 1 1 auto;
   min-width: 0;
