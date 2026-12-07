@@ -208,13 +208,8 @@ const run = async () => {
   const filedStripText = await page.locator('.strip', { hasText: 'DAL123' }).innerText();
   const stripLabels = await page.locator('.strip', { hasText: 'DAL123' }).locator('dt').allInnerTexts();
   check('strip omits CID and live surface fields', !['CID', 'GS', 'ALT', 'HDG', 'POS'].some((label) => stripLabels.includes(label)), stripLabels.join(','));
-  check('strip fills filed flight rules', filedStripText.includes('IFR'));
-  check('strip fills filed alternate', filedStripText.includes('ALTN') && filedStripText.includes('KTEB'));
-  check('strip fills cruise TAS', filedStripText.includes('TAS') && filedStripText.includes('450KT'));
-  check('strip fills enroute time', filedStripText.includes('ETE') && filedStripText.includes('02:00'));
-  check('strip fills fuel time', filedStripText.includes('FUEL') && filedStripText.includes('03:00'));
+  check('strip omits RUL/ALTN/TAS/ETE/FUEL filing row', !['RUL', 'ALTN', 'TAS', 'ETE', 'FUEL'].some((label) => stripLabels.includes(label)), stripLabels.join(','));
   check('strip uses assigned transponder', filedStripText.includes('1234'));
-  check('no-flight-plan strip has no invented filing row', (await page.locator('.strip', { hasText: 'UNO1' }).locator('.strip__filing').count()) === 0);
   const headerHeight = await page.locator('.header').evaluate((node) => Math.round(node.getBoundingClientRect().height));
   check('top header bar is compact (half height)', headerHeight <= 54, `${headerHeight}px`);
   await page.waitForFunction(() => document.querySelector('.metar-bar__raw')?.textContent?.includes('KBOS 290754Z'));
@@ -448,7 +443,7 @@ const run = async () => {
   await page.locator('.panel__close').click();
   await page.locator('.printer-button').click();
   check('live strip can be reprinted', (await page.locator('.printer-strip .strip__callsign').innerText()) === 'DAL123');
-  check('reprinted strip retains filed data', (await page.locator('.printer-strip .strip').innerText()).includes('ALTN') && (await page.locator('.printer-strip .strip').innerText()).includes('KTEB'));
+  check('reprinted strip retains filed data', (await page.locator('.printer-strip .strip').innerText()).includes('FL340') && (await page.locator('.printer-strip .strip').innerText()).includes('KJFK'));
   check('blank strip printing is removed', (await page.getByRole('button', { name: 'PRINT BLANK STRIP' }).count()) === 0);
   await page.keyboard.press('Escape');
 

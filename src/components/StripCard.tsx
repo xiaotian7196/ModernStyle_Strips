@@ -207,7 +207,6 @@ export function StripCard({
   const isDeparture = strip.kind === 'departure';
   const isBlank = strip.kind === 'blank';
   const isLive = !!data.vatsim;
-  const filing = data.vatsim?.flight_plan ?? null;
   const showDepartureFields = isDeparture || isLive;
   const hasRouteAlert = Boolean(kmemCheck?.applicable && kmemCheck.issues.length > 0);
   const showKmemBadge = Boolean(kmemCheck?.applicable && kmemCheck.hasFlightPlan);
@@ -309,30 +308,6 @@ export function StripCard({
                     />
                   )}
                 </dl>
-                {isLive && filing && (
-                  <dl className="strip__meta strip__filing">
-                    <div>
-                      <dt>RUL</dt>
-                      <dd>{data.flightRules || '-'}</dd>
-                    </div>
-                    <div>
-                      <dt>ALTN</dt>
-                      <dd title={filing.alternate}>{filing.alternate || '-'}</dd>
-                    </div>
-                    <div>
-                      <dt>TAS</dt>
-                      <dd>{filing.cruise_tas ? `${filing.cruise_tas}KT` : '-'}</dd>
-                    </div>
-                    <div>
-                      <dt>ETE</dt>
-                      <dd>{filing.enroute_time ? formatHhmm(filing.enroute_time) : '-'}</dd>
-                    </div>
-                    <div>
-                      <dt>FUEL</dt>
-                      <dd>{filing.fuel_time ? formatHhmm(filing.fuel_time) : '-'}</dd>
-                    </div>
-                  </dl>
-                )}
                 <dl className="strip__meta strip__meta--tail">
                   <div className="strip__meta-grow">
                     <dt>DEST</dt>

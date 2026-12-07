@@ -3481,20 +3481,6 @@ body.is-dragging {
   text-overflow: ellipsis;
 }
 
-.strip__filing {
-  gap: 7px;
-  padding-top: 2px;
-  border-top: 1px dotted color-mix(in srgb, var(--paper-line) 60%, transparent);
-}
-
-.strip__filing dt {
-  opacity: 0.72;
-}
-
-.strip__filing dd {
-  font-size: calc(9px * var(--font-scale));
-}
-
 .vatsim-summary {
   display: grid;
   grid-template-columns: 1fr 1fr;
