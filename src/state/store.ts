@@ -265,6 +265,7 @@ export const initialSettings = (): Settings => ({
   newStripRack: 1,
   kmemFlowMode: 'auto',
   kmemM03Mode: 'auto',
+  kmemSopUnlocked: false,
   fontScale: 100,
 });
 

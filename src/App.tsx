@@ -100,7 +100,7 @@ export default function App() {
         : [],
     [network.data, selectedAirport, airportIndex, airportInfo.info?.altitude_ft],
   );
-  const isKmem = state.facilityId === KMEM_ICAO;
+  const isKmem = state.facilityId === KMEM_ICAO && state.settings.kmemSopUnlocked;
   const clockMinuteKey = clock.utc.slice(0, 5);
   const kmemFlowResolution = useMemo(
     () =>
@@ -1077,6 +1077,12 @@ export default function App() {
           rackCount={currentBay.racks.length}
           onSettings={(patch) => {
             dispatch({ type: 'SET_SETTINGS', patch });
+            if (patch.kmemSopUnlocked === false) {
+              dispatch({ type: 'APPLY_AUTO_RUNWAYS', autoRunways: {}, overrideManual: false });
+              notify('KMEM SOP LOCKED');
+            } else if (patch.kmemSopUnlocked === true) {
+              notify('KMEM SOP UNLOCKED');
+            }
             sound('click');
           }}
           onClose={() => setSettingsOpen(false)}

@@ -179,7 +179,6 @@ const run = async () => {
   );
 
   await page.goto(`${BASE}/?reset=1&airport=KMEM`, { waitUntil: 'networkidle' });
-  await page.waitForSelector('.kmem-bar');
   await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 17);
 
   const stripOf = (cs) => page.locator('.strip', { hasText: cs });
@@ -188,6 +187,22 @@ const run = async () => {
     const loc = stripOf(cs).locator('.route-alert');
     return (await loc.count()) ? (await loc.innerText()).replace(/\s+/g, ' ').trim() : '';
   };
+
+  // Verify KMEM exclusive features are locked until access code 114514 is entered in Settings
+  check('KMEM SOP bar is hidden before unlocking in Settings', (await page.locator('.kmem-bar').count()) === 0);
+  check('KMEM route alerts and auto-runways are disabled while locked', (await page.locator('.route-alert, .route-ok').count()) === 0 && (await rwyOf('FDX101')) === '');
+
+  await page.locator('button[aria-label="Settings"]').click();
+  await page.waitForSelector('input[aria-label="KMEM SOP access code"]');
+  await page.locator('input[aria-label="KMEM SOP access code"]').fill('000000');
+  await page.getByRole('button', { name: 'UNLOCK' }).click();
+  check('wrong access code shows error and keeps KMEM locked', (await page.locator('.kmem-unlock__error').isVisible()) && (await page.locator('.kmem-bar').count()) === 0);
+
+  await page.locator('input[aria-label="KMEM SOP access code"]').fill('114514');
+  await page.getByRole('button', { name: 'UNLOCK' }).click();
+  check('access code 114514 unlocks KMEM SOP features in Settings', await page.locator('.kmem-unlock__badge', { hasText: 'UNLOCKED' }).isVisible());
+  await page.getByRole('button', { name: 'CLOSE', exact: true }).click();
+  await page.waitForSelector('.kmem-bar');
 
   // Lock M03 to CLOSED to deterministically test outside-0200-0600 behavior regardless of wall clock
   const m03Pill = page.locator('.kmem-bar__pill').first();
@@ -395,6 +410,17 @@ const run = async () => {
   const filteredCount = await page.locator('.rack .strip').count();
   check('RTE ALERTS filter shows only strips with route alerts (9 strips when M03 approved)', filteredCount === 9, String(filteredCount));
   await page.locator('.kmem-bar__pill.is-alert').click();
+
+  // Re-lock KMEM SOP features from Settings and verify bar, alerts & auto-runways turn off
+  await page.locator('button[aria-label="Settings"]').click();
+  await page.getByRole('button', { name: 'LOCK' }).click();
+  await page.getByRole('button', { name: 'CLOSE', exact: true }).click();
+  check(
+    'LOCK in Settings disables KMEM SOP bar, route alerts and auto-assigned runways',
+    (await page.locator('.kmem-bar').count()) === 0 &&
+      (await page.locator('.route-alert, .route-ok').count()) === 0 &&
+      (await rwyOf('FDX101')) === '',
+  );
 
   check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));
 

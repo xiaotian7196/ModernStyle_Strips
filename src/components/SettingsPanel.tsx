@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Settings } from '../types';
 
 interface Props {
@@ -6,6 +7,9 @@ interface Props {
   onSettings: (patch: Partial<Settings>) => void;
   onClose: () => void;
 }
+
+// shortcut: client-side feature gate code, move behind server auth if real access control is needed
+const KMEM_UNLOCK_CODE = '114514';
 
 const FONT_MIN = 85;
 const FONT_MAX = 135;
@@ -18,6 +22,8 @@ const FONT_PRESETS: readonly { label: string; value: number }[] = [
 ];
 
 export function SettingsPanel({ settings, rackCount, onSettings, onClose }: Props) {
+  const [codeInput, setCodeInput] = useState('');
+  const [codeError, setCodeError] = useState(false);
   const safeRackCount = Math.max(1, rackCount);
   const racks = Array.from({ length: safeRackCount }, (_, index) => index + 1);
   const singleRackOnly = settings.newStripMode === 'single';
@@ -137,6 +143,72 @@ export function SettingsPanel({ settings, rackCount, onSettings, onClose }: Prop
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="setting setting--stack">
+            <div className="setting__row">
+              <div>
+                <span className="setting__label">KMEM SOP 模块 / ACCESS CODE</span>
+                <p>
+                  {settings.kmemSopUnlocked
+                    ? '已解锁 KMEM 专属 SOP Flow、航路检查器、自动分配跑道与 CRDA 27 提示。'
+                    : '输入访问代码后解锁 KMEM 专属 SOP Flow、航路检查器与自动分配跑道功能。'}
+                </p>
+              </div>
+              {settings.kmemSopUnlocked ? (
+                <div className="kmem-unlock__status">
+                  <span className="kmem-unlock__badge">UNLOCKED</span>
+                  <button
+                    type="button"
+                    className="kmem-unlock__lock"
+                    onClick={() => {
+                      onSettings({ kmemSopUnlocked: false });
+                      setCodeInput('');
+                      setCodeError(false);
+                    }}
+                  >
+                    LOCK
+                  </button>
+                </div>
+              ) : (
+                <span className="kmem-unlock__badge is-locked">LOCKED</span>
+              )}
+            </div>
+
+            {!settings.kmemSopUnlocked && (
+              <form
+                className="kmem-unlock__form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (codeInput.trim() === KMEM_UNLOCK_CODE) {
+                    onSettings({ kmemSopUnlocked: true });
+                    setCodeInput('');
+                    setCodeError(false);
+                  } else {
+                    setCodeError(true);
+                  }
+                }}
+              >
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  className={['kmem-unlock__input', codeError ? 'is-error' : ''].filter(Boolean).join(' ')}
+                  value={codeInput}
+                  onChange={(event) => {
+                    setCodeInput(event.target.value);
+                    if (codeError) setCodeError(false);
+                  }}
+                  placeholder="ENTER CODE"
+                  aria-label="KMEM SOP access code"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button type="submit" className="kmem-unlock__submit" disabled={!codeInput.trim()}>
+                  UNLOCK
+                </button>
+                {codeError && <span className="kmem-unlock__error">代码无效 / INVALID CODE</span>}
+              </form>
+            )}
           </div>
 
           <div className="setting">

@@ -3588,6 +3588,84 @@ body.is-dragging {
 
 /* --------------------------- KMEM SOP checks --------------------------- */
 
+.kmem-unlock__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kmem-unlock__badge {
+  padding: 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--green) 60%, var(--line));
+  color: var(--green);
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.kmem-unlock__badge.is-locked {
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.kmem-unlock__lock,
+.kmem-unlock__submit {
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.kmem-unlock__lock:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.kmem-unlock__submit:hover:not(:disabled) {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.kmem-unlock__submit:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.kmem-unlock__form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.kmem-unlock__input {
+  width: 148px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+
+.kmem-unlock__input.is-error {
+  border-color: var(--danger);
+}
+
+.kmem-unlock__error {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: var(--danger);
+}
+
 .bay__top {
   display: flex;
   flex-direction: column;
