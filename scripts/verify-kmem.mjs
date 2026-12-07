@@ -89,6 +89,8 @@ const feed = {
     pilot('FDX915', 3015, 35.042, -89.970, flightPlan('KMEM', 'KATL', 'ELVIS4.ETWOO J42', { type: 'AT76', tas: '250', altitude: '15000', faa: 'M/AT76/G', aircraft: 'AT76/M-SDGRY/S' })),
     // 16. VFR PROP pattern work at KMEM => NO alert, PAT 1,300 FT
     pilot('N172PAT', 3016, 35.041, -89.970, flightPlan('KMEM', 'KMEM', 'PATTERN', { rules: 'V', type: 'C172', tas: '105', altitude: '1300', faa: 'L/C172/G', aircraft: 'C172/L-SDG/C' })),
+    // 17. International destination (CYYZ, non-US) => clearance keeps 4-letter ICAO CYYZ
+    pilot('FDX916', 3017, 35.044, -89.970, flightPlan('KMEM', 'CYYZ', 'CRSON7 HUMMS J29', { type: 'B763', altitude: '35000' })),
   ],
   controllers: [
     {
@@ -118,6 +120,7 @@ KORD|Chicago O Hare Intl|41.978603|-87.904842|ORD|KZAU|0
 KMSY|Louis Armstrong New Orleans Intl|29.993389|-90.258028|MSY|KZHU|0
 KSDF|Louisville Intl|38.174086|-85.736497|SDF|KZID|0
 KBNA|Nashville Intl|36.124472|-86.678194|BNA|KZME|0
+CYYZ|Toronto Pearson Intl|43.677223|-79.630556|YYZ|CZYZ|0
 `;
 
 let currentMetar = 'KMEM 291754Z 35010KT 10SM FEW050 18/06 A3001 RMK AO2';
@@ -177,7 +180,7 @@ const run = async () => {
 
   await page.goto(`${BASE}/?reset=1&airport=KMEM`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.kmem-bar');
-  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 16);
+  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 17);
 
   const stripOf = (cs) => page.locator('.strip', { hasText: cs });
   const rwyOf = async (cs) => (await stripOf(cs).locator('.anno[data-anno="12"] .anno__value').innerText()).trim();
@@ -251,18 +254,30 @@ const run = async () => {
   check('FDX912 (DUCKZ5 + DIYAB mismatched trans) shows BAD TRANS error', (await alertOf('FDX912')).includes('BAD TRANS') && (await stripOf('FDX912').locator('.route-alert--error').count()) === 1, await alertOf('FDX912'));
   check('N172MEM (VFR @ 18000ft Class A) shows VFR FL180+ error', (await alertOf('N172MEM')).includes('VFR FL180+'), await alertOf('N172MEM'));
 
-  // Open valid strip green ✓ popover on FDX101 to verify clearance phraseology, LC1 freq & RNAV (DCA 330)
+  // Open valid strip green ✓ popover on FDX101 to verify US destination uses airport name, LC1 freq & RNAV (DCA 330)
   await stripOf('FDX101').locator('.route-ok').click();
   await page.waitForSelector('.kmem-popover--ok');
   const okPopText = await page.locator('.kmem-popover--ok').innerText();
   check(
-    'FDX101 valid OK popover shows clearance phraseology, LC1 128.425, RNAV (DCA 330), 5,000 FT',
-    okPopText.includes('cleared to KDFW') &&
+    'FDX101 valid OK popover shows US airport name, LC1 128.425, RNAV (DCA 330), 5,000 FT',
+    okPopText.includes('cleared to Dallas Fort Worth Intl') &&
+      !okPopText.includes('cleared to KDFW') &&
       okPopText.includes('DUCKZ5') &&
       okPopText.includes('LC1 128.425') &&
       okPopText.includes('RNAV (DCA 330)') &&
       okPopText.includes('5,000 FT'),
     okPopText.replace(/\s+/g, ' '),
+  );
+  await page.keyboard.press('Escape');
+
+  // Verify non-US destination (CYYZ) keeps 4-letter ICAO code in clearance
+  await stripOf('FDX916').locator('.route-ok').click();
+  await page.waitForSelector('.kmem-popover--ok');
+  const intlPopText = await page.locator('.kmem-popover--ok').innerText();
+  check(
+    'FDX916 (non-US CYYZ) OK popover keeps 4-letter ICAO CYYZ in clearance',
+    intlPopText.includes('cleared to CYYZ'),
+    intlPopText.replace(/\s+/g, ' '),
   );
   await page.keyboard.press('Escape');
 

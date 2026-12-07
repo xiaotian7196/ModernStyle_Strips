@@ -1,6 +1,6 @@
 import type { FlightPlan, StripSnapshot, VatsimFlightPlanData } from '../types';
 import type { VatsimAirport, VatsimController } from './vatsim';
-import { distanceNm } from './vatsim';
+import { distanceNm, isUnitedStatesAirport } from './vatsim';
 
 /* ------------------------------------------------------------------ *
  * KMEM (Memphis Intl) ATCT SOP V2.2 — Departure Route Check &
@@ -1043,6 +1043,7 @@ export const inputFromSnapshot = (data: StripSnapshot): KmemCheckInput => ({
 const buildClearanceText = (params: {
   callsign: string;
   destIcao: string;
+  destLabel: string;
   beacon: string;
   isVfr: boolean;
   isLocalIfr: boolean;
@@ -1073,11 +1074,11 @@ const buildClearanceText = (params: {
   }
 
   if (params.isLocalIfr) {
-    const limit = !params.destIcao || params.destIcao === KMEM_ICAO ? 'MEM VORTAC' : params.destIcao;
+    const limit = !params.destIcao || params.destIcao === KMEM_ICAO ? 'MEM VORTAC' : params.destLabel;
     return `${cs}, cleared to ${limit}, radar vectors, fly runway heading, maintain ${params.initialAltitudeFt.toLocaleString()}. ${sqk}`;
   }
 
-  const dest = params.destIcao || 'DESTINATION';
+  const dest = params.destLabel || 'DESTINATION';
   let routePart = 'as filed';
   if (params.procedureKind === 'rnav-sid' && params.currentProcedure && params.isTurbojet) {
     routePart = params.transition
@@ -1643,9 +1644,15 @@ export const analyzeKmemDeparture = (
     ? Math.min(3000, filedAltFt ?? 3000)
     : initialAltitudeFt;
 
+  const destLabel =
+    destIcao && isUnitedStatesAirport(destIcao) && destAirport?.name.trim()
+      ? destAirport.name.trim()
+      : destIcao;
+
   const clearanceText = buildClearanceText({
     callsign: (input.callsign ?? '').trim().toUpperCase(),
     destIcao,
+    destLabel,
     beacon: (input.beacon ?? '').trim(),
     isVfr,
     isLocalIfr,
