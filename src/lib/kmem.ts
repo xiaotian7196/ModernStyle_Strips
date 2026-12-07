@@ -18,6 +18,19 @@ export type KmemSector = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST';
 export type KmemSide = 'WEST' | 'EAST';
 export type KmemIssueSeverity = 'error' | 'warn';
 export type KmemM03Rule = 'none' | 'night-window' | 'always';
+export type KmemHeadingMode = 'rnav' | 'assigned' | 'rwy-hdg';
+
+export interface KmemLocalSector {
+  id: 'LC1' | 'LC2' | 'LC3';
+  frequency: string;
+}
+
+export interface KmemArrivalCrdaCheck {
+  applicable: boolean;
+  flow: KmemFlow;
+  authorizedRwy27: boolean;
+  reason: string;
+}
 
 export interface KmemRouteIssue {
   code: string;
@@ -44,6 +57,7 @@ export interface KmemM03WindowStatus {
 
 export interface KmemDepartureCheck {
   applicable: boolean;
+  hasFlightPlan: boolean;
   flow: KmemFlow;
   procedureKind: 'rnav-sid' | 'elvis' | 'no-sid' | 'vfr' | 'local' | 'no-fp';
   filedProcedure: string | null;
@@ -55,8 +69,12 @@ export interface KmemDepartureCheck {
   gateGroup: string | null;
   assignedRunway: string | null;
   eligibleRunways: readonly string[];
+  localSector: KmemLocalSector | null;
   initialHeading: string | null;
+  headingMode: KmemHeadingMode | null;
   initialAltitudeFt: number;
+  patternAltitudeFt: number;
+  clearanceText: string | null;
   issues: KmemRouteIssue[];
   highestSeverity: KmemIssueSeverity | null;
   primaryBadge: string | null;
@@ -582,9 +600,11 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
 ];
 
 const RNAV_SID_BY_KEY = new Map<string, ProcedureSpec>();
+const RNAV_TRANS_BY_KEY = new Map<string, ProcedureSpec>();
 for (const spec of RNAV_SIDS) {
   RNAV_SID_BY_KEY.set(spec.root, spec);
   for (const alias of spec.aliases) RNAV_SID_BY_KEY.set(alias, spec);
+  if (spec.enrouteTransition) RNAV_TRANS_BY_KEY.set(spec.enrouteTransition, spec);
 }
 
 const ELVIS_TRANS_BY_KEY = new Map<string, ProcedureSpec>();
@@ -604,8 +624,8 @@ const NON_TURBOJET_TYPES = new Set([
   'PA32', 'P32R', 'P32T', 'PA34', 'PA36', 'PA38', 'PA44', 'PA46', 'P46T',
   'M500', 'M600', 'PAY1', 'PAY2', 'PAY3', 'PAY4',
   'SR20', 'SR22', 'S22T', 'DA20', 'DA40', 'DA42', 'DA50', 'DA62', 'DV20',
-  'M20P', 'M20T', 'TB10', 'TB20', 'TB21', 'TBM7', 'TBM8', 'TBM9',
-  'BE17', 'BE18', 'BE19', 'BE23', 'BE24', 'BE33', 'BE35', 'BE36', 'BE50', 'BE55',
+  'M20J', 'M20K', 'M20P', 'M20R', 'M20S', 'M20T', 'M20U', 'TB10', 'TB20', 'TB21', 'TBM7', 'TBM8', 'TBM9',
+  'BE17', 'BE18', 'BE19', 'BE23', 'BE24', 'BE33', 'BE35', 'BE36', 'B36T', 'BE50', 'BE55',
   'BE58', 'BE60', 'BE76', 'BE77', 'BE95', 'BE99', 'BE9L', 'BE9T', 'BE10', 'BE20',
   'BE30', 'B350', 'B190', 'B18T', 'B60T',
   'PC6T', 'PC7', 'PC9', 'PC12', 'PC21', 'KODI', 'EPIC', 'EVOT', 'E350',
@@ -622,6 +642,7 @@ const NON_TURBOJET_TYPES = new Set([
   'CC19', 'CH7A', 'CH7B', 'DR40', 'HUSK', 'XL2', 'G115', 'G120', 'CTLS', 'VL3',
   'LNC2', 'LNC4', 'LNCE', 'LEG2', 'GLST', 'COZY', 'VEZE', 'LEZE',
   'B17', 'B25', 'P51', 'P38', 'P40', 'P47', 'F4U', 'SPIT', 'T6', 'T28', 'T34', 'T34P', 'T34T', 'TEX2',
+  'R22', 'R44', 'R66', 'B06', 'B407', 'B412', 'EC35', 'EC45', 'AS50', 'S76', 'H60', 'UH60', 'A109', 'A139',
 ]);
 
 const NON_RNAV_FAA_SUFFIXES = new Set(['X', 'T', 'U', 'D', 'B', 'A', 'M', 'N', 'P']);
@@ -660,13 +681,21 @@ export const getKmemM03Window = (mode: KmemM03Mode, now = new Date()): KmemM03Wi
 
 const extractAtisFlow = (atisList?: readonly VatsimController[]): { flow: KmemFlow; reason: string } | null => {
   if (!atisList?.length) return null;
-  for (const entry of atisList) {
-    const callsign = entry.callsign.toUpperCase();
-    if (!callsign.startsWith('KMEM_') && !callsign.startsWith('MEM_')) continue;
+  const kmemAtis = atisList
+    .filter((entry) => {
+      const cs = entry.callsign.toUpperCase();
+      return cs.startsWith('KMEM_') || cs.startsWith('MEM_');
+    })
+    .sort((left, right) => {
+      const rank = (cs: string) => (cs.includes('_D_') || cs.includes('_DEP_') ? 0 : cs.includes('_A_') || cs.includes('_ARR_') ? 2 : 1);
+      return rank(left.callsign.toUpperCase()) - rank(right.callsign.toUpperCase());
+    });
+
+  for (const entry of kmemAtis) {
     const text = (entry.text_atis ?? []).join(' ').toUpperCase();
     if (!text) continue;
     const explicitDep = text.match(
-      /(?:DEP(?:ARTING|ARTURE|S)?|LANDING\s+AND\s+DEPARTING)[^.\n]{0,36}\b(?:RWYS?|RUNWAYS?)?\s*(18|36)[LCR]?\b/,
+      /(?:DEP(?:ARTING|ARTURE|TG|S)?|LANDING\s+AND\s+DEPARTING)[^.\n]{0,36}\b(?:RWYS?|RUNWAYS?)?\s*(18|36)[LCR]?\b/,
     );
     if (explicitDep) {
       const rwyGroup = explicitDep[1];
@@ -783,7 +812,7 @@ const isTurbojetAircraft = (
   const code = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (code && NON_TURBOJET_TYPES.has(code)) return false;
   if (code) {
-    if (/^(B7|A3|A2\d|A19|BCS|MD1|MD8|MD9|DC10|B3[789X]M|CRJ|E1[3479]|E75|E29|C25|C5[01256]|C6[58]|C7[05]|CL3|CL6|GL[57EF]|G28|GA[567]|F2T|F90|FA[12578]|LJ\d|H25|HA4|HDJ|E5[045]|PRM|BE40|EA50|SF50|PC24|F70|F100|RJ\d|B46|C17|C5M|KC10|K35)/.test(code)) {
+    if (/^(B7|A3|A2\d|A19|A124|BCS|MD1|MD8|MD9|DC[89]|DC10|B3[789X]M|CRJ|E1[3479]|E75|E29|C25|C5[01256M]|C6[58]|C7[05]|CL3|CL6|GL[57EF]|GLF|G28|GA[567]|F2T|F90|FA[12578]|LJ\d|H25|HA4|HDJ|E5[045]|PRM|BE40|EA50|SF50|PC24|F70|F100|RJ\d|B46|C17|KC10|K35)/.test(code)) {
       return true;
     }
   }
@@ -854,6 +883,87 @@ const tokenizeRoute = (rawRoute: string): string[] => {
   return out.slice(start);
 };
 
+const KMEM_MAG_VAR_WEST = 3; // ~3°W variation at KMEM -> magnetic ≈ true + 3°
+
+/** SOP 2-1-1 & 4-2-1: Local Control sector & tower frequency by runway. */
+export const getKmemLocalSector = (runway: string | null | undefined): KmemLocalSector | null => {
+  const clean = (runway ?? '').trim().toUpperCase().split('/')[0] ?? '';
+  if (clean === '36L' || clean === '18R') return { id: 'LC1', frequency: '128.425' };
+  if (clean === '36C' || clean === '18C' || clean === '36R' || clean === '18L') {
+    return { id: 'LC2', frequency: '119.700' };
+  }
+  if (clean === '9' || clean === '09' || clean === '27') return { id: 'LC3', frequency: '118.300' };
+  return null;
+};
+
+/** SOP 4-1-5: Resolve SOUTH EAST RIBBZ heading specifically for 18C (165) vs 18L (160). */
+export const resolveKmemHeading = (
+  check: KmemDepartureCheck,
+  activeRunway?: string | null,
+): string | null => {
+  if (!check.initialHeading) return null;
+  if (check.initialHeading.includes('18C') && check.initialHeading.includes('18L')) {
+    const clean = (activeRunway ?? '').trim().toUpperCase().split('/')[0] ?? '';
+    if (clean === '18C') return '165';
+    if (clean === '18L') return '160';
+  }
+  return check.initialHeading;
+};
+
+/**
+ * SOP 4-1-4.b.1: CRDA Runway 27 authorization (SOUTH flow).
+ * FAA JO 7110.65 CWT weight categories E (B757), F, G, H, I are authorized;
+ * Heavy / Super categories A, B, C, D are NOT authorized for RWY 27 CRDA.
+ */
+export const isKmemRwy27CrdaAuthorized = (
+  aircraftType: string,
+  filing: VatsimFlightPlanData | null,
+): boolean => {
+  const rawCode =
+    aircraftType.trim() ||
+    filing?.aircraft_short?.trim() ||
+    filing?.aircraft?.split('/')[0]?.trim() ||
+    filing?.aircraft_faa?.replace(/^[A-Z]\//i, '').split('/')[0]?.trim() ||
+    '';
+  const code = rawCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (/^B75[23]$/.test(code)) return true; // CWT Category E (B757) is explicitly authorized
+  if (/^(A38|A225|A124|B74|B76|B77|B78|A30|A310|A33|A34|A35|MD11|DC10|DC8|L101|C17|C5M?|KC10|IL76)/.test(code)) {
+    return false;
+  }
+  const faa = filing?.aircraft_faa.trim().toUpperCase() ?? '';
+  if (faa.startsWith('H/') || faa.startsWith('J/')) return false;
+  const icao = filing?.aircraft.trim().toUpperCase() ?? '';
+  if (/^[A-Z0-9]+\/[HJ]-/.test(icao)) return false;
+  return true;
+};
+
+export const analyzeKmemArrivalCrda = (
+  aircraftType: string,
+  filing: VatsimFlightPlanData | null,
+  flow: KmemFlow,
+): KmemArrivalCrdaCheck => {
+  if (flow !== 'south') {
+    return {
+      applicable: false,
+      flow,
+      authorizedRwy27: true,
+      reason: 'NORTH flow: RWY 9/27 optional',
+    };
+  }
+  const authorizedRwy27 = isKmemRwy27CrdaAuthorized(aircraftType, filing);
+  return {
+    applicable: true,
+    flow,
+    authorizedRwy27,
+    reason: authorizedRwy27
+      ? 'SOP 4-1-4.b.1 CRDA: CWT E–I 可用 RWY 27'
+      : 'SOP 4-1-4.b.1 CRDA: 重型/超重型 (A–D) 禁止使用 RWY 27，请分配 18L/18R',
+  };
+};
+
+const formatAltShort = (feet: number): string =>
+  feet >= 18_000 && feet % 1000 === 0 ? `FL${feet / 100}` : feet.toLocaleString();
+
 /**
  * SOP 3-1-1.b + 4-1-4 + 4-1-5 runway selection.
  * Standard active departing runways (4-1-4):
@@ -880,13 +990,16 @@ const runwaysForDirection = (
   const assigned = side === 'WEST' ? '18R' : '18C';
   if (sector === 'WEST') return { assigned, eligible: ['18R'] };
   if (sector === 'EAST') return { assigned, eligible: ['18C', '18L'] };
-  if (sector === 'NORTH') return { assigned, eligible: side === 'WEST' ? ['18R', '18L'] : ['18C', '18L'] };
+  // 3-1-1.b.i lists 18R & 18L for NORTH in SOUTH flow; 4-1-4.b & 4-1-5 also depart EAST-side RIBBZ from 18C.
+  if (sector === 'NORTH') return { assigned, eligible: side === 'WEST' ? ['18R', '18L'] : ['18C', '18L', '18R'] };
   return { assigned, eligible: ['18R', '18C', '18L'] };
 };
 
 export interface KmemCheckInput {
   kind: 'departure' | 'arrival' | 'blank';
   facilityId: string;
+  callsign?: string;
+  beacon?: string;
   departureAirport: string;
   destination: string;
   aircraftType: string;
@@ -900,6 +1013,8 @@ export interface KmemCheckInput {
 export const inputFromPlan = (plan: FlightPlan): KmemCheckInput => ({
   kind: plan.kind,
   facilityId: plan.facilityId,
+  callsign: plan.callsign,
+  beacon: plan.beacon,
   departureAirport: plan.departureAirport,
   destination: plan.destination,
   aircraftType: plan.aircraftType,
@@ -913,6 +1028,8 @@ export const inputFromPlan = (plan: FlightPlan): KmemCheckInput => ({
 export const inputFromSnapshot = (data: StripSnapshot): KmemCheckInput => ({
   kind: data.kind,
   facilityId: data.facilityId,
+  callsign: data.callsign,
+  beacon: data.beacon,
   departureAirport: data.departureAirport,
   destination: data.destination,
   aircraftType: data.vatsim?.flight_plan?.aircraft_short || data.equipment.split('/')[0] || '',
@@ -922,6 +1039,77 @@ export const inputFromSnapshot = (data: StripSnapshot): KmemCheckInput => ({
   vatsimFlightPlan: data.vatsim?.flight_plan ?? null,
   hasFlightPlan: Boolean(data.vatsim ? data.vatsim.flight_plan : data.route || data.destination),
 });
+
+const buildClearanceText = (params: {
+  callsign: string;
+  destIcao: string;
+  beacon: string;
+  isVfr: boolean;
+  isLocalIfr: boolean;
+  isTurbojet: boolean;
+  procedureKind: KmemDepartureCheck['procedureKind'];
+  currentProcedure: string | null;
+  transition: string | null;
+  firstToken: string;
+  initialHeading: string | null;
+  headingMode: KmemHeadingMode | null;
+  initialAltitudeFt: number;
+  patternAltitudeFt: number;
+  filedAltFt: number | null;
+}): string => {
+  const cs = params.callsign || 'AIRCRAFT';
+  const sqk = params.beacon ? `Squawk ${params.beacon}.` : 'Squawk assigned.';
+
+  if (params.isVfr) {
+    if (!params.destIcao || params.destIcao === KMEM_ICAO) {
+      return `${cs}, cleared for VFR pattern work, maintain pattern altitude ${params.patternAltitudeFt.toLocaleString()} (${params.isTurbojet ? 'JET' : 'PROP'}). ${sqk}`;
+    }
+    const hdg = params.initialHeading ? `fly heading ${params.initialHeading}, ` : '';
+    const vfrAlt =
+      params.filedAltFt !== null && params.filedAltFt < 18_000
+        ? `maintain VFR at or below ${formatAltShort(params.filedAltFt)}`
+        : 'maintain VFR at or below 3,000';
+    return `${cs}, cleared out of Memphis Class Bravo airspace, ${hdg}${vfrAlt}. ${sqk}`;
+  }
+
+  if (params.isLocalIfr) {
+    const limit = !params.destIcao || params.destIcao === KMEM_ICAO ? 'MEM VORTAC' : params.destIcao;
+    return `${cs}, cleared to ${limit}, radar vectors, fly runway heading, maintain ${params.initialAltitudeFt.toLocaleString()}. ${sqk}`;
+  }
+
+  const dest = params.destIcao || 'DESTINATION';
+  let routePart = 'as filed';
+  if (params.procedureKind === 'rnav-sid' && params.currentProcedure && params.isTurbojet) {
+    routePart = params.transition
+      ? `${params.currentProcedure} departure, ${params.transition} transition, then as filed`
+      : `${params.currentProcedure} departure, then as filed`;
+  } else if (params.procedureKind === 'rnav-sid' && !params.isTurbojet) {
+    routePart = `ELVIS${ELVIS_CURRENT_NUMBER} departure (amend from ${params.currentProcedure ?? params.firstToken}), then as filed`;
+  } else if (params.procedureKind === 'elvis') {
+    const elvisProc = `ELVIS${ELVIS_CURRENT_NUMBER}`;
+    routePart = params.transition
+      ? `${elvisProc} departure, ${params.transition} transition, then as filed`
+      : `${elvisProc} departure, then as filed`;
+  } else if (!params.isTurbojet) {
+    routePart = `ELVIS${ELVIS_CURRENT_NUMBER} departure, then as filed`;
+  } else if (params.firstToken) {
+    routePart = `radar vectors ${params.firstToken}, then as filed`;
+  }
+
+  const hdgPart =
+    params.headingMode === 'assigned' && params.initialHeading
+      ? `Fly heading ${params.initialHeading}, `
+      : params.headingMode === 'rwy-hdg'
+        ? 'Fly runway heading, '
+        : '';
+
+  const expectPart =
+    params.filedAltFt !== null && params.filedAltFt > params.initialAltitudeFt
+      ? `, expect ${formatAltShort(params.filedAltFt)} 10 min after dep`
+      : '';
+
+  return `${cs}, cleared to ${dest}, ${routePart}. ${hdgPart}Maintain ${params.initialAltitudeFt.toLocaleString()}${expectPart}. ${sqk}`;
+};
 
 /* ------------------------------------------------------------------ *
  * Main Analyzer
@@ -935,6 +1123,7 @@ export const analyzeKmemDeparture = (
 ): KmemDepartureCheck => {
   const empty = (applicable = false): KmemDepartureCheck => ({
     applicable,
+    hasFlightPlan: false,
     flow,
     procedureKind: 'no-fp',
     filedProcedure: null,
@@ -946,8 +1135,12 @@ export const analyzeKmemDeparture = (
     gateGroup: null,
     assignedRunway: null,
     eligibleRunways: [],
+    localSector: null,
     initialHeading: null,
+    headingMode: null,
     initialAltitudeFt: 5000,
+    patternAltitudeFt: 1800,
+    clearanceText: null,
     issues: [],
     highestSeverity: null,
     primaryBadge: null,
@@ -962,12 +1155,14 @@ export const analyzeKmemDeparture = (
   const isTurbojet = isTurbojetAircraft(input.aircraftType, filing, filedAltFt);
   const sopMaxInitAlt = isTurbojet ? 5000 : 3000;
   const initialAltitudeFt = filedAltFt !== null ? Math.min(sopMaxInitAlt, filedAltFt) : sopMaxInitAlt;
+  const patternAltitudeFt = isTurbojet ? 1800 : 1300; // SOP 4-1-2.b
 
   if (!input.hasFlightPlan) {
     return {
       ...empty(true),
       isTurbojet,
       initialAltitudeFt,
+      patternAltitudeFt,
     };
   }
 
@@ -992,7 +1187,7 @@ export const analyzeKmemDeparture = (
     });
   }
 
-  // Destination bearing & distance (used for fallback direction & direction sanity check)
+  // Destination bearing & distance (used for fallback direction, odd/even & direction sanity check)
   const destAirport = destIcao ? airportsById?.get(destIcao) : undefined;
   const destDistNm = destAirport
     ? distanceNm(KMEM_LAT, KMEM_LON, destAirport.latitude, destAirport.longitude)
@@ -1028,7 +1223,9 @@ export const analyzeKmemDeparture = (
         code: 'NO RTE',
         severity: 'error',
         title: '缺少 IFR 离场航路',
-        detail: 'IFR 飞行计划航路为空，请核实完整放行航路或按 KMEM SOP 发放标准离场程序。',
+        detail: isTurbojet
+          ? 'IFR 飞行计划航路为空，请核实完整放行航路或按 KMEM SOP 发放标准离场程序。'
+          : `IFR 飞行计划航路为空，PROP 机型仅允许放行 ELVIS${ELVIS_CURRENT_NUMBER}，请补全放行航路。`,
         sopRef: 'SOP 2-1-3',
       });
     }
@@ -1041,7 +1238,15 @@ export const analyzeKmemDeparture = (
       currentProcedure = `ELVIS${ELVIS_CURRENT_NUMBER}`;
       filedProcedure = firstToken;
 
-      if (filedNum !== null && filedNum !== ELVIS_CURRENT_NUMBER) {
+      if (filedNum === null) {
+        addIssue({
+          code: 'SID #',
+          severity: 'warn',
+          title: `ELVIS 离场缺少版本号 (${firstToken})`,
+          detail: `当前有效导航数据版本为 ELVIS${ELVIS_CURRENT_NUMBER}，建议补全版本号。`,
+          sopRef: 'CIFP 2611',
+        });
+      } else if (filedNum !== ELVIS_CURRENT_NUMBER) {
         addIssue({
           code: 'OLD SID',
           severity: 'warn',
@@ -1058,6 +1263,18 @@ export const analyzeKmemDeparture = (
         matchedSpec = transSpec;
         transition = transSpec.root;
         filedProcedure = `${firstToken}.${transSpec.root}`;
+      } else if (nextToken) {
+        const nextRoot = nextToken.match(/^([A-Z]{3,6})\d?$/)?.[1] ?? nextToken;
+        const conflictingRnav = RNAV_SID_BY_KEY.get(nextRoot) ?? null;
+        if (conflictingRnav) {
+          addIssue({
+            code: 'BAD TRANS',
+            severity: 'error',
+            title: `ELVIS 过渡点无效 (${nextToken})`,
+            detail: `${nextToken} 是 KMEM RNAV SID（${conflictingRnav.root}${conflictingRnav.currentNumber}），并非 ELVIS${ELVIS_CURRENT_NUMBER} 的有效过渡点，请勿混用。`,
+            sopRef: 'SOP 2-1-3 / CIFP 2611',
+          });
+        }
       }
     } else {
       // 2. Check KMEM RNAV SID (e.g. AUTMN6, GENEH7, NIKIE5, AUTMN)
@@ -1074,6 +1291,25 @@ export const analyzeKmemDeparture = (
         const nextToken = tokens.slice(1).find((token) => token !== 'DCT' && token !== 'DIRECT') ?? '';
         if (nextToken && nextToken === rnavSpec.enrouteTransition) {
           transition = nextToken;
+        } else if (nextToken) {
+          const otherSidTrans = RNAV_TRANS_BY_KEY.get(nextToken);
+          if (otherSidTrans && otherSidTrans.root !== rnavSpec.root) {
+            addIssue({
+              code: 'BAD TRANS',
+              severity: 'error',
+              title: `离场过渡点不匹配 (${nextToken})`,
+              detail: `${nextToken} 属于 ${otherSidTrans.root}${otherSidTrans.currentNumber}，而 ${currentProcedure} 的发布过渡点为 ${rnavSpec.enrouteTransition ?? '无'}，请核实航路。`,
+              sopRef: 'CIFP 2611',
+            });
+          } else if (/^ELVIS\d?$/.test(nextToken)) {
+            addIssue({
+              code: 'BAD TRANS',
+              severity: 'error',
+              title: `重复/混用离场程序 (${firstToken} + ${nextToken})`,
+              detail: `航路同时包含 RNAV SID ${currentProcedure} 与 ${nextToken}，请仅保留一条离场程序。`,
+              sopRef: 'SOP 2-1-3',
+            });
+          }
         }
 
         if (!isTurbojet) {
@@ -1090,7 +1326,7 @@ export const analyzeKmemDeparture = (
             code: 'PROP≠RNAV',
             severity: 'error',
             title: `PROP 机型禁止使用 RNAV 离场 (${currentProcedure})`,
-            detail: `识别为螺旋桨/涡桨机型（${typeLabel}），禁止放行 KMEM RNAV 离场程序 ${currentProcedure}。请改用 ELVIS${ELVIS_CURRENT_NUMBER} 或雷达引导离场，初始航向 ${propHeading}°（SOP 4-1-5），初始高度 ${initialAltitudeFt.toLocaleString()} ft（SOP 2-1-2）。`,
+            detail: `识别为螺旋桨/涡桨机型（${typeLabel}），PROP 仅允许放行 ELVIS${ELVIS_CURRENT_NUMBER}，禁止使用 RNAV 离场 ${currentProcedure}。请改为 ELVIS${ELVIS_CURRENT_NUMBER}，初始航向 ${propHeading}°（SOP 4-1-5），初始高度 ${initialAltitudeFt.toLocaleString()} ft（SOP 2-1-2），起落航线高度 1,300 ft（SOP 4-1-2）。`,
             sopRef: 'SOP 2-1-2 / 4-1-5',
           });
         } else {
@@ -1145,7 +1381,9 @@ export const analyzeKmemDeparture = (
               code: 'BAD SID',
               severity: 'error',
               title: `非 KMEM 有效离场程序 (${firstToken})`,
-              detail: `${firstToken} 不属于 KMEM 已发布的 18 条 RNAV SID 或 ELVIS${ELVIS_CURRENT_NUMBER}，请核实修正航路。`,
+              detail: isTurbojet
+                ? `${firstToken} 不属于 KMEM 已发布的 18 条 RNAV SID 或 ELVIS${ELVIS_CURRENT_NUMBER}，请核实修正航路。`
+                : `${firstToken} 无效；PROP 机型仅允许放行 ELVIS${ELVIS_CURRENT_NUMBER}，请修正航路。`,
               sopRef: 'SOP 2-1-3 / CIFP 2611',
             });
           } else if (isTurbojet) {
@@ -1155,6 +1393,25 @@ export const analyzeKmemDeparture = (
               title: '未申报 KMEM 标准离场程序',
               detail: `IFR 航路未包含 KMEM RNAV SID 或 ELVIS${ELVIS_CURRENT_NUMBER}（首点 ${firstToken}）；若按无 SID 放行，需按 SOP 4-1-5 分配初始航向。`,
               sopRef: 'SOP 4-1-5',
+            });
+          } else {
+            const typeLabel = input.aircraftType.trim().toUpperCase() || 'PROP';
+            const fallbackSide = destBearing !== null ? sideFromBearing(destBearing) : null;
+            const propHeading = fallbackSide
+              ? flow === 'north'
+                ? fallbackSide === 'WEST'
+                  ? '315'
+                  : '045'
+                : fallbackSide === 'WEST'
+                  ? '220'
+                  : '140'
+              : null;
+            addIssue({
+              code: 'PROP→ELVIS',
+              severity: 'error',
+              title: `PROP 仅允许放行 ELVIS${ELVIS_CURRENT_NUMBER}`,
+              detail: `识别为螺旋桨/涡桨机型（${typeLabel}），IFR 航路首点 ${firstToken} 未包含 ELVIS${ELVIS_CURRENT_NUMBER}。PROP 仅允许放行 ELVIS${ELVIS_CURRENT_NUMBER}${propHeading ? `，初始航向 ${propHeading}°（SOP 4-1-5）` : ''}，初始高度 ${initialAltitudeFt.toLocaleString()} ft（SOP 2-1-2），起落航线高度 1,300 ft（SOP 4-1-2）。`,
+              sopRef: 'SOP 2-1-2 / 4-1-5',
             });
           }
         }
@@ -1197,6 +1454,14 @@ export const analyzeKmemDeparture = (
           detail: `SOP 2-1-3.a：${matchedSpec.root} 要求 AOA ${matchedSpec.minAltitudeFt.toLocaleString()} ft，当前申请高度仅 ${filedAltFt.toLocaleString()} ft。`,
           sopRef: 'SOP 2-1-3.a',
         });
+      } else if (filedAltFt === null) {
+        addIssue({
+          code: `AOA ${matchedSpec.minAltitudeFt}`,
+          severity: 'warn',
+          title: `需核实 ${matchedSpec.root} 最低高度`,
+          detail: `SOP 2-1-3.a：${matchedSpec.root} 要求 AOA ${matchedSpec.minAltitudeFt.toLocaleString()} ft，当前未申报巡航高度。`,
+          sopRef: 'SOP 2-1-3.a',
+        });
       }
     }
 
@@ -1215,7 +1480,84 @@ export const analyzeKmemDeparture = (
     }
   }
 
-  // 7. Determine Sector, Side, Assigned Departure Runway & Initial Heading
+  // 7. FAA 7110.65 / 14 CFR 91.179 & 91.159 / SOP 4-1-2 Cruising Altitude & Hemispherical Rule
+  if (filedAltFt !== null) {
+    const magCourse = destBearing !== null ? (destBearing + KMEM_MAG_VAR_WEST) % 360 : null;
+    // Leave an ±8° deadband around 000°/180° magnetic to avoid false alarms on near-due-N/S routes.
+    const hasClearHemisphere =
+      magCourse !== null &&
+      (destDistNm === null || destDistNm > 35) &&
+      !(magCourse < 8 || magCourse > 352 || Math.abs(magCourse - 180) < 8);
+    const eastbound = magCourse !== null && magCourse < 180;
+
+    if (isVfr) {
+      if (filedAltFt >= 18_000) {
+        addIssue({
+          code: 'VFR FL180+',
+          severity: 'error',
+          title: `VFR 禁止申请 A 类空域高度 (${formatAltShort(filedAltFt)})`,
+          detail: `18,000 ft MSL 及以上为 A 类空域，仅允许 IFR 飞行；请修正为合适的 VFR 高度。`,
+          sopRef: 'SOP 4-1-2.a / 91.135',
+        });
+      } else if (filedAltFt > 3500) {
+        const endsIn500 = filedAltFt % 1000 === 500;
+        const thousands = Math.floor(filedAltFt / 1000);
+        const dirOk = !hasClearHemisphere || (eastbound ? thousands % 2 === 1 : thousands % 2 === 0);
+        if (!endsIn500 || !dirOk) {
+          addIssue({
+            code: 'VFR ALT',
+            severity: 'warn',
+            title: `VFR 巡航高度不符合半球规则 (${filedAltFt.toLocaleString()} ft)`,
+            detail: hasClearHemisphere
+              ? `目的地 ${destIcao} 磁航迹约 ${String(Math.round(magCourse!)).padStart(3, '0')}°（${eastbound ? '东行 000°–179° 应选奇数+500 ft' : '西行 180°–359° 应选偶数+500 ft'}），3,000 ft AGL 以上 VFR 高度建议修正。`
+              : `3,000 ft AGL 以上 VFR 巡航高度应为整千英尺 + 500 ft（东行奇数+500，西行偶数+500）。`,
+            sopRef: 'SOP 4-1-2.a / 91.159',
+          });
+        }
+      }
+    } else if (!isLocalIfr) {
+      if (filedAltFt % 1000 !== 0) {
+        addIssue({
+          code: 'IFR ALT',
+          severity: 'error',
+          title: `IFR 巡航高度非整千英尺 (${filedAltFt.toLocaleString()} ft)`,
+          detail: `IFR 飞行计划申报了 ${filedAltFt.toLocaleString()} ft（含 500 ft 尾数），请修正为合规的整千英尺 IFR 高度。`,
+          sopRef: '7110.65 / 91.179',
+        });
+      } else if (filedAltFt > 41_000 && (filedAltFt - 41_000) % 2000 !== 0) {
+        addIssue({
+          code: 'RVSM ALT',
+          severity: 'error',
+          title: `FL410 以上无效高度层 (${formatAltShort(filedAltFt)})`,
+          detail: `RVSM 上限为 FL410，以上按 2,000 ft 间隔使用 FL430（西）/ FL450（东）/ FL470（西）/ FL490（东）。`,
+          sopRef: '7110.65 / 91.179',
+        });
+      } else if (hasClearHemisphere) {
+        const thousands = filedAltFt / 1000;
+        const valid =
+          filedAltFt <= 41_000
+            ? eastbound
+              ? thousands % 2 === 1
+              : thousands % 2 === 0
+            : eastbound
+              ? (thousands - 41) % 4 === 0
+              : (thousands - 43) % 4 === 0;
+        if (!valid) {
+          const lowerSug = filedAltFt <= 41_000 ? filedAltFt - 1000 : filedAltFt - 2000;
+          const upperSug = filedAltFt <= 41_000 ? filedAltFt + 1000 : filedAltFt + 2000;
+          addIssue({
+            code: 'ODD/EVEN',
+            severity: 'warn',
+            title: `巡航高度与航向奇偶层不符 (${formatAltShort(filedAltFt)})`,
+            detail: `目的地 ${destIcao} 磁航迹约 ${String(Math.round(magCourse!)).padStart(3, '0')}°（${eastbound ? '东行 000°–179° 应选奇数层' : '西行 180°–359° 应选偶数层'}），建议改批 ${formatAltShort(lowerSug)} 或 ${formatAltShort(upperSug)}。`,
+            sopRef: '7110.65 / 91.179',
+          });
+        }
+      }
+    }
+  }
+
+  // 8. Determine Sector, Side, Assigned Departure Runway & Initial Heading
   let sector: KmemSector | null = matchedSpec?.sector ?? null;
   let side: KmemSide | null = matchedSpec?.side ?? null;
   let gateGroup: string | null = null;
@@ -1277,6 +1619,16 @@ export const analyzeKmemDeparture = (
     }
   }
 
+  // SOP 4-1-5.a: RNAV turbojets fly RNAV normally (heading only if conflicting non-jet within 7 NM DCA);
+  // ELVIS, No SID, VFR always get assigned headings; Local IFR gets RWY HDG per Appendix 1.
+  const headingMode: KmemHeadingMode | null = !initialHeading
+    ? null
+    : isLocalIfr
+      ? 'rwy-hdg'
+      : procedureKind === 'rnav-sid' && isTurbojet
+        ? 'rnav'
+        : 'assigned';
+
   let assignedRunway: string | null = null;
   let eligibleRunways: readonly string[] = [];
   if (side && sector) {
@@ -1285,9 +1637,29 @@ export const analyzeKmemDeparture = (
     eligibleRunways = rwyPlan.eligible;
   }
 
+  const localSector = getKmemLocalSector(assignedRunway);
+
   const effectiveInitialAlt = isLocalIfr
     ? Math.min(3000, filedAltFt ?? 3000)
     : initialAltitudeFt;
+
+  const clearanceText = buildClearanceText({
+    callsign: (input.callsign ?? '').trim().toUpperCase(),
+    destIcao,
+    beacon: (input.beacon ?? '').trim(),
+    isVfr,
+    isLocalIfr,
+    isTurbojet,
+    procedureKind,
+    currentProcedure,
+    transition,
+    firstToken,
+    initialHeading,
+    headingMode,
+    initialAltitudeFt: effectiveInitialAlt,
+    patternAltitudeFt,
+    filedAltFt,
+  });
 
   // Sort errors before warnings so the most critical badge appears first
   issues.sort((left, right) => {
@@ -1300,6 +1672,7 @@ export const analyzeKmemDeparture = (
 
   return {
     applicable: true,
+    hasFlightPlan: true,
     flow,
     procedureKind,
     filedProcedure,
@@ -1311,8 +1684,12 @@ export const analyzeKmemDeparture = (
     gateGroup,
     assignedRunway,
     eligibleRunways,
+    localSector,
     initialHeading,
+    headingMode,
     initialAltitudeFt: effectiveInitialAlt,
+    patternAltitudeFt,
+    clearanceText,
     issues,
     highestSeverity,
     primaryBadge,

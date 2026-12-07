@@ -6,6 +6,7 @@ import type { DragState } from '../hooks/useDragController';
 import type { VatsimStatus } from '../hooks/useVatsimNetwork';
 import { getAirportRunways } from '../lib/vatsim';
 import type {
+  KmemArrivalCrdaCheck,
   KmemDepartureCheck,
   KmemFlowMode,
   KmemFlowResolution,
@@ -21,6 +22,7 @@ export interface KmemBoardContext {
   flowMode: KmemFlowMode;
   m03Window: KmemM03WindowStatus;
   checksByPlanId: ReadonlyMap<string, KmemDepartureCheck>;
+  arrivalCrdaByPlanId: ReadonlyMap<string, KmemArrivalCrdaCheck>;
   onFlowModeChange: (mode: KmemFlowMode) => void;
   onM03ModeChange: (mode: KmemM03Mode) => void;
   onReassignAllRunways: () => void;
@@ -172,6 +174,7 @@ export function BayBoard({
   const renderItem = (item: Item): ReactNode => {
     if (isFullStrip(item)) {
       const kmemCheck = kmem?.checksByPlanId.get(item.data.flightPlanId);
+      const kmemArrivalCrda = kmem?.arrivalCrdaByPlanId.get(item.data.flightPlanId);
       return (
         <StripCard
           key={item.id}
@@ -180,6 +183,7 @@ export function BayBoard({
           editingKey={editing?.itemId === item.id ? editing.key : null}
           runways={airportRunways}
           kmemCheck={kmemCheck}
+          kmemArrivalCrda={kmemArrivalCrda}
           onResetAutoRunway={
             kmem && kmemCheck?.assignedRunway
               ? () => kmem.onResetAutoRunway(item.id, kmemCheck.assignedRunway!)

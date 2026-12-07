@@ -3791,6 +3791,31 @@ body.is-dragging {
   font-size: 7px;
 }
 
+.route-ok {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border: 1px solid color-mix(in srgb, var(--green) 55%, var(--paper-line));
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+  color: #167a3f;
+  font-family: var(--mono);
+  font-size: calc(8px * var(--font-scale));
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+
+.route-ok:hover,
+.route-ok.is-open {
+  background: var(--green);
+  border-color: var(--green);
+  color: #050505;
+}
+
 .anno--rwy-auto {
   background: color-mix(in srgb, var(--blue) 9%, var(--paper-2));
 }
@@ -3847,6 +3872,16 @@ body.is-dragging {
   border-color: color-mix(in srgb, var(--blue) 70%, var(--line));
 }
 
+.rwy-picker__sop.is-warn {
+  border-left-color: var(--orange);
+}
+
+.rwy-picker__btn.is-restricted:not(.is-active) {
+  border-color: color-mix(in srgb, var(--danger) 65%, var(--line));
+  color: var(--danger);
+  text-decoration: line-through;
+}
+
 .rwy-picker__foot-actions {
   display: flex;
   align-items: center;
@@ -3881,6 +3916,14 @@ body.is-dragging {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-hard);
+}
+
+.kmem-popover--ok {
+  border-top-color: var(--green);
+}
+
+.kmem-popover--ok .kmem-popover__eyebrow {
+  color: var(--green);
 }
 
 .kmem-popover__head {
@@ -4010,6 +4053,54 @@ body.is-dragging {
   font-size: calc(10.5px * var(--font-scale));
   line-height: 1.45;
   color: var(--muted);
+}
+
+.kmem-popover__clearance {
+  margin-top: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  background: var(--bg);
+}
+
+.kmem-popover__clearance-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.kmem-popover__clearance-head span {
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.kmem-popover__clearance-head button {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--blue);
+  font-family: var(--mono);
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.kmem-popover__clearance-head button:hover {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+}
+
+.kmem-popover__clearance p {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: calc(9.5px * var(--font-scale));
+  line-height: 1.45;
+  color: var(--text);
 }
 
 .kmem-popover__sop {

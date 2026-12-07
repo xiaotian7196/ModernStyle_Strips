@@ -1,15 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { getKmemLocalSector, resolveKmemHeading } from '../lib/kmem';
 import type { KmemDepartureCheck } from '../lib/kmem';
 
 interface Props {
   check: KmemDepartureCheck;
   callsign: string;
   route: string;
+  activeRunway?: string;
 }
 
-export function KmemRouteAlert({ check, callsign, route }: Props) {
+export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) {
   const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: 0, top: 0 });
@@ -33,7 +36,10 @@ export function KmemRouteAlert({ check, callsign, route }: Props) {
   }, [open, check.issues.length]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setCopied(false);
+      return;
+    }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (popRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
@@ -63,39 +69,74 @@ export function KmemRouteAlert({ check, callsign, route }: Props) {
     };
   }, [open]);
 
-  if (!check.issues.length || !check.primaryBadge) return null;
+  if (!check.applicable || !check.hasFlightPlan) return null;
 
-  const extraCount = check.issues.length - 1;
+  const hasIssues = check.issues.length > 0 && Boolean(check.primaryBadge);
+  const extraCount = Math.max(0, check.issues.length - 1);
   const severity = check.highestSeverity ?? 'warn';
-  const summaryTooltip = check.issues
-    .map((issue) => `[${issue.sopRef}] ${issue.title}: ${issue.detail}`)
-    .join('\n');
+  const effectiveRunway = activeRunway?.trim() || check.assignedRunway;
+  const resolvedHeading = resolveKmemHeading(check, effectiveRunway);
+  const localSector = getKmemLocalSector(effectiveRunway) ?? check.localSector;
+  const headingDisplay = !resolvedHeading
+    ? '—'
+    : check.headingMode === 'rnav'
+      ? `RNAV (DCA ${resolvedHeading})`
+      : resolvedHeading;
+
+  const summaryTooltip = hasIssues
+    ? check.issues.map((issue) => `[${issue.sopRef}] ${issue.title}: ${issue.detail}`).join('\n')
+    : `KMEM SOP OK · RWY ${check.assignedRunway ?? '—'} · ${headingDisplay} · ${check.procedureKind === 'vfr' ? `PAT ${check.patternAltitudeFt} FT` : `${check.initialAltitudeFt.toLocaleString()} FT`}`;
+
+  const handleCopyClearance = () => {
+    if (!check.clearanceText) return;
+    navigator.clipboard?.writeText(check.clearanceText).catch(() => undefined);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  };
 
   return (
     <>
-      <button
-        ref={buttonRef}
-        type="button"
-        className={`route-alert route-alert--${severity}${open ? ' is-open' : ''}`}
-        title={`${summaryTooltip}\n\n点击查看 KMEM SOP 离场详情`}
-        aria-label={`KMEM route alert for ${callsign}: ${check.primaryBadge}`}
-        aria-expanded={open}
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          setOpen((current) => !current);
-        }}
-      >
-        <span className="route-alert__icon" aria-hidden="true">!</span>
-        <span className="route-alert__code">{check.primaryBadge}</span>
-        {extraCount > 0 && <span className="route-alert__more">+{extraCount}</span>}
-      </button>
+      {hasIssues ? (
+        <button
+          ref={buttonRef}
+          type="button"
+          className={`route-alert route-alert--${severity}${open ? ' is-open' : ''}`}
+          title={`${summaryTooltip}\n\n点击查看 KMEM SOP 离场详情`}
+          aria-label={`KMEM route alert for ${callsign}: ${check.primaryBadge}`}
+          aria-expanded={open}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen((current) => !current);
+          }}
+        >
+          <span className="route-alert__icon" aria-hidden="true">!</span>
+          <span className="route-alert__code">{check.primaryBadge}</span>
+          {extraCount > 0 && <span className="route-alert__more">+{extraCount}</span>}
+        </button>
+      ) : (
+        <button
+          ref={buttonRef}
+          type="button"
+          className={`route-ok${open ? ' is-open' : ''}`}
+          title={`${summaryTooltip}\n\n点击查看 KMEM SOP 放行参考与话术`}
+          aria-label={`KMEM route check OK for ${callsign}`}
+          aria-expanded={open}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen((current) => !current);
+          }}
+        >
+          ✓
+        </button>
+      )}
 
       {open &&
         createPortal(
           <div
             ref={popRef}
-            className="kmem-popover"
+            className={`kmem-popover${hasIssues ? '' : ' kmem-popover--ok'}`}
             style={{ left: position.left, top: position.top }}
             role="dialog"
             aria-label={`KMEM SOP route check for ${callsign}`}
@@ -104,7 +145,9 @@ export function KmemRouteAlert({ check, callsign, route }: Props) {
           >
             <header className="kmem-popover__head">
               <div>
-                <span className="kmem-popover__eyebrow">KMEM SOP ROUTE CHECK</span>
+                <span className="kmem-popover__eyebrow">
+                  {hasIssues ? 'KMEM SOP ROUTE CHECK' : 'KMEM SOP CLEARANCE · OK'}
+                </span>
                 <strong>{callsign}</strong>
               </div>
               <button
@@ -122,27 +165,42 @@ export function KmemRouteAlert({ check, callsign, route }: Props) {
               <code>{route || '—'}</code>
             </div>
 
-            <ul className="kmem-popover__issues">
-              {check.issues.map((issue) => (
-                <li key={issue.code} className={`kmem-issue kmem-issue--${issue.severity}`}>
-                  <div className="kmem-issue__top">
-                    <span className="kmem-issue__badge">{issue.code}</span>
-                    <span className="kmem-issue__ref">{issue.sopRef}</span>
-                  </div>
-                  <strong>{issue.title}</strong>
-                  <p>{issue.detail}</p>
-                </li>
-              ))}
-            </ul>
+            {hasIssues && (
+              <ul className="kmem-popover__issues">
+                {check.issues.map((issue) => (
+                  <li key={issue.code} className={`kmem-issue kmem-issue--${issue.severity}`}>
+                    <div className="kmem-issue__top">
+                      <span className="kmem-issue__badge">{issue.code}</span>
+                      <span className="kmem-issue__ref">{issue.sopRef}</span>
+                    </div>
+                    <strong>{issue.title}</strong>
+                    <p>{issue.detail}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {check.clearanceText && (
+              <div className="kmem-popover__clearance">
+                <div className="kmem-popover__clearance-head">
+                  <span>CLEARANCE / PDC REF (2-1-4 vTDLS)</span>
+                  <button type="button" onClick={handleCopyClearance}>
+                    {copied ? 'COPIED' : 'COPY'}
+                  </button>
+                </div>
+                <p>{check.clearanceText}</p>
+              </div>
+            )}
 
             <dl className="kmem-popover__sop">
               <div>
-                <dt>SOP RWY</dt>
+                <dt>SOP RWY / LC</dt>
                 <dd>
                   {check.assignedRunway ?? '—'}
                   {check.eligibleRunways.length > 1 && (
                     <small> ({check.eligibleRunways.join('/')})</small>
                   )}
+                  {localSector && <small> · {localSector.id} {localSector.frequency}</small>}
                 </dd>
               </div>
               <div>
@@ -155,13 +213,24 @@ export function KmemRouteAlert({ check, callsign, route }: Props) {
               </div>
               <div>
                 <dt>INIT HDG</dt>
-                <dd>{check.initialHeading ?? '—'}</dd>
+                <dd>{headingDisplay}</dd>
               </div>
               <div>
-                <dt>INIT ALT</dt>
+                <dt>{check.procedureKind === 'vfr' ? 'VFR / PATTERN' : 'INIT ALT'}</dt>
                 <dd>
-                  {check.initialAltitudeFt.toLocaleString()} FT{' '}
-                  <small>({check.isTurbojet ? 'JET' : 'PROP'})</small>
+                  {check.procedureKind === 'vfr' ? (
+                    <>
+                      PAT {check.patternAltitudeFt.toLocaleString()} FT{' '}
+                      <small>({check.isTurbojet ? 'JET' : 'PROP'} · LC SFC–2000)</small>
+                    </>
+                  ) : (
+                    <>
+                      {check.initialAltitudeFt.toLocaleString()} FT{' '}
+                      <small>
+                        ({check.isTurbojet ? 'JET' : `PROP · PAT ${check.patternAltitudeFt.toLocaleString()}`})
+                      </small>
+                    </>
+                  )}
                 </dd>
               </div>
             </dl>

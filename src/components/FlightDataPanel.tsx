@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import type { Facility, FlightPlan } from '../types';
 import type { VatsimStatus } from '../hooks/useVatsimNetwork';
-import type { KmemDepartureCheck } from '../lib/kmem';
+import type { KmemArrivalCrdaCheck, KmemDepartureCheck } from '../lib/kmem';
 
 interface Props {
   facility: Facility;
   plans: FlightPlan[];
   kmemChecks?: ReadonlyMap<string, KmemDepartureCheck>;
+  kmemArrivalCrda?: ReadonlyMap<string, KmemArrivalCrdaCheck>;
   status: VatsimStatus;
   updatedAt: string | null;
   connectedClients: number;
@@ -28,6 +29,7 @@ export function FlightDataPanel({
   facility,
   plans,
   kmemChecks,
+  kmemArrivalCrda,
   status,
   updatedAt,
   connectedClients,
@@ -108,6 +110,7 @@ export function FlightDataPanel({
             const source = plan.vatsim;
             const filed = source?.flight_plan ?? null;
             const kmemCheck = kmemChecks?.get(plan.id);
+            const arrivalCrda = kmemArrivalCrda?.get(plan.id);
             return (
               <li key={plan.id}>
                 <div className="plan-row">
@@ -122,6 +125,11 @@ export function FlightDataPanel({
                     {kmemCheck?.applicable && kmemCheck.primaryBadge && (
                       <span className={`pill pill--kmem-${kmemCheck.highestSeverity ?? 'warn'}`}>
                         {kmemCheck.primaryBadge}
+                      </span>
+                    )}
+                    {arrivalCrda?.applicable && !arrivalCrda.authorizedRwy27 && (
+                      <span className="pill pill--kmem-warn" title={arrivalCrda.reason}>
+                        NO RWY 27
                       </span>
                     )}
                     {plan.revision > 0 && <span className="plan-row__rev">R{plan.revision}</span>}
@@ -168,16 +176,25 @@ export function FlightDataPanel({
                         {kmemCheck?.applicable && (
                           <>
                             <div>
-                              <dt>KMEM SOP RWY</dt>
+                              <dt>KMEM SOP RWY / LC</dt>
                               <dd>
                                 {kmemCheck.assignedRunway ?? '—'}
                                 {kmemCheck.eligibleRunways.length > 1 ? ` (${kmemCheck.eligibleRunways.join('/')})` : ''}
+                                {kmemCheck.localSector ? ` · ${kmemCheck.localSector.id} ${kmemCheck.localSector.frequency}` : ''}
                               </dd>
                             </div>
                             <div>
                               <dt>KMEM INIT HDG / ALT</dt>
                               <dd>
-                                {kmemCheck.initialHeading ?? '—'} · {kmemCheck.initialAltitudeFt} FT
+                                {kmemCheck.initialHeading
+                                  ? kmemCheck.headingMode === 'rnav'
+                                    ? `RNAV (DCA ${kmemCheck.initialHeading})`
+                                    : kmemCheck.initialHeading
+                                  : '—'}{' '}
+                                ·{' '}
+                                {kmemCheck.procedureKind === 'vfr'
+                                  ? `PAT ${kmemCheck.patternAltitudeFt} FT`
+                                  : `${kmemCheck.initialAltitudeFt} FT${kmemCheck.isTurbojet ? '' : ` (PAT ${kmemCheck.patternAltitudeFt} FT)`}`}
                               </dd>
                             </div>
                             <div>
@@ -188,7 +205,19 @@ export function FlightDataPanel({
                                   : 'OK'}
                               </dd>
                             </div>
+                            {kmemCheck.clearanceText && (
+                              <div>
+                                <dt>KMEM CLEARANCE</dt>
+                                <dd>{kmemCheck.clearanceText}</dd>
+                              </div>
+                            )}
                           </>
+                        )}
+                        {arrivalCrda?.applicable && (
+                          <div>
+                            <dt>KMEM CRDA RWY 27</dt>
+                            <dd>{arrivalCrda.reason}</dd>
+                          </div>
                         )}
                       </dl>
                     </details>

@@ -57,26 +57,38 @@ const feed = {
     unique_users: 10,
   },
   pilots: [
-    // 1. Valid WEST RNAV SID (DUCKZ5 -> KDFW) => 36L (North) / 18R (South), NO alert
-    pilot('FDX101', 3001, 35.044, -89.976, flightPlan('KMEM', 'KDFW', 'DUCKZ5 HELAR J101 LIT', { type: 'B763' })),
-    // 2. Valid EAST RNAV SID (GOETZ7 -> KATL) => 36C (North) / 18C (South), NO alert
-    pilot('FDX202', 3002, 35.043, -89.975, flightPlan('KMEM', 'KATL', 'GOETZ7 DIYAB Q110 BNA', { type: 'MD11' })),
-    // 3. M03 restricted night-window SID (GENEH7 -> KORD) => 36C (North) / 18C (South), M03 REQ outside 0200-0600 LCL
-    pilot('FDX303', 3003, 35.045, -89.977, flightPlan('KMEM', 'KORD', 'GENEH7 NUYID J101', { type: 'B77L' })),
+    // 1. Valid WEST RNAV SID (DUCKZ5 -> KDFW, FL340 EVEN) => 36L (North) / 18R (South), NO alert
+    pilot('FDX101', 3001, 35.044, -89.976, flightPlan('KMEM', 'KDFW', 'DUCKZ5 HELAR J101 LIT', { type: 'B763', altitude: '34000' })),
+    // 2. Valid EAST RNAV SID (GOETZ7 -> KATL, FL350 ODD) => 36C (North) / 18C (South), NO alert
+    pilot('FDX202', 3002, 35.043, -89.975, flightPlan('KMEM', 'KATL', 'GOETZ7 DIYAB Q110 BNA', { type: 'MD11', altitude: '35000' })),
+    // 3. M03 restricted night-window SID (GENEH7 -> KORD, FL350 ODD) => 36C (North) / 18C (South), M03 REQ outside 0200-0600 LCL
+    pilot('FDX303', 3003, 35.045, -89.977, flightPlan('KMEM', 'KORD', 'GENEH7 NUYID J101', { type: 'B77L', altitude: '35000' })),
     // 4. ELVIS4.SONEI (always M03 + AOA 8000, filed 6000) => 36L (North) / 18R (South), M03 REQ + AOA 8000
     pilot('FDX404', 3004, 35.042, -89.978, flightPlan('KMEM', 'KMSY', 'ELVIS4.SONEI V9', { type: 'C208', tas: '175', altitude: '6000', faa: 'L/C208/G' })),
-    // 5. Outdated SID (SELPH6 -> KORD) => 36C (North) / 18C (South), OLD SID
-    pilot('DAL505', 3005, 35.041, -89.974, flightPlan('KMEM', 'KORD', 'SELPH6 OHULO DCT', { type: 'B738' })),
-    // 6. IFR No SID (DCT BNA -> KATL) => 36C (North) / 18C (South), NO SID
-    pilot('AAL606', 3006, 35.046, -89.979, flightPlan('KMEM', 'KATL', 'DCT BNA J42', { type: 'A320' })),
-    // 7. Direction mismatch (DUCKZ5 westbound SID filed to KATL eastbound) => DIR ERR
-    pilot('SWA707', 3007, 35.047, -89.975, flightPlan('KMEM', 'KATL', 'DUCKZ5 HELAR DCT ATL', { type: 'B737' })),
-    // 8. Arrival on the ground at KMEM => no departure runway auto-assigned, no route alert
+    // 5. Outdated SID (SELPH6 -> KORD, FL350 ODD) => 36C (North) / 18C (South), OLD SID
+    pilot('DAL505', 3005, 35.041, -89.974, flightPlan('KMEM', 'KORD', 'SELPH6 OHULO DCT', { type: 'B738', altitude: '35000' })),
+    // 6. IFR No SID (DCT BNA -> KATL, FL350 ODD) => 36C (North) / 18C (South), NO SID
+    pilot('AAL606', 3006, 35.046, -89.979, flightPlan('KMEM', 'KATL', 'DCT BNA J42', { type: 'A320', altitude: '35000' })),
+    // 7. Direction mismatch (DUCKZ5 westbound SID filed to KATL eastbound, FL350 ODD) => DIR ERR
+    pilot('SWA707', 3007, 35.047, -89.975, flightPlan('KMEM', 'KATL', 'DUCKZ5 HELAR DCT ATL', { type: 'B737', altitude: '35000' })),
+    // 8. Arrival on the ground at KMEM (B752 = CWT E -> CRDA RWY 27 authorized)
     pilot('UPS808', 3008, 35.040, -89.976, flightPlan('KSDF', 'KMEM', 'BLUZZ3 MEM', { type: 'B752' })),
-    // 9. PROP (C208) filing RNAV SID (GOETZ7 -> KATL) => hard error PROP≠RNAV, RWY 36C/18C
+    // 9. PROP (C208) filing RNAV SID (GOETZ7 -> KATL, 9000 ODD) => hard error PROP≠RNAV, RWY 36C/18C
     pilot('CFS909', 3009, 35.044, -89.973, flightPlan('KMEM', 'KATL', 'GOETZ7 DIYAB V54', { type: 'C208', tas: '170', altitude: '9000', faa: 'L/C208/G', aircraft: 'C208/L-SDG/C' })),
-    // 10. PROP (AT76) filing IFR No-SID (DCT BNA -> KATL) => valid for PROP (no NO SID alert), RWY 36C/18C
+    // 10. PROP (AT76) filing IFR No-SID (DCT BNA -> KATL, 15000 ODD) => red error PROP→ELVIS (PROP must use ELVIS4), RWY 36C/18C
     pilot('FDX910', 3010, 35.043, -89.972, flightPlan('KMEM', 'KATL', 'DCT BNA J42', { type: 'AT76', tas: '250', altitude: '15000', faa: 'M/AT76/G', aircraft: 'AT76/M-SDGRY/S' })),
+    // 11. Wrong odd/even altitude (GOETZ7 -> KATL Eastbound @ FL340 EVEN) => ODD/EVEN warn
+    pilot('FDX911', 3011, 35.045, -89.971, flightPlan('KMEM', 'KATL', 'GOETZ7 DIYAB Q110', { type: 'B763', altitude: '34000' })),
+    // 12. Mismatched SID transition (DUCKZ5 with GOETZ7's DIYAB transition -> KDFW @ FL340) => BAD TRANS error
+    pilot('FDX912', 3012, 35.046, -89.971, flightPlan('KMEM', 'KDFW', 'DUCKZ5 DIYAB J101', { type: 'B763', altitude: '34000' })),
+    // 13. VFR filing Class A altitude (18000 ft -> KDFW) => VFR FL180+ error
+    pilot('N172MEM', 3013, 35.041, -89.971, flightPlan('KMEM', 'KDFW', 'DCT LIT', { rules: 'V', type: 'C172', tas: '115', altitude: '18000', faa: 'L/C172/G', aircraft: 'C172/L-SDG/C' })),
+    // 14. Heavy arrival (B763) at KMEM => NOT authorized for CRDA RWY 27 in SOUTH flow
+    pilot('FDX914', 3014, 35.040, -89.972, flightPlan('KSDF', 'KMEM', 'BLUZZ3 MEM', { type: 'B763' })),
+    // 15. Valid PROP (AT76) filing ELVIS4.ETWOO -> KATL @ 15000 ODD => NO alert, RWY 36C/18C, HDG 045, INIT 3000, PAT 1300
+    pilot('FDX915', 3015, 35.042, -89.970, flightPlan('KMEM', 'KATL', 'ELVIS4.ETWOO J42', { type: 'AT76', tas: '250', altitude: '15000', faa: 'M/AT76/G', aircraft: 'AT76/M-SDGRY/S' })),
+    // 16. VFR PROP pattern work at KMEM => NO alert, PAT 1,300 FT
+    pilot('N172PAT', 3016, 35.041, -89.970, flightPlan('KMEM', 'KMEM', 'PATTERN', { rules: 'V', type: 'C172', tas: '105', altitude: '1300', faa: 'L/C172/G', aircraft: 'C172/L-SDG/C' })),
   ],
   controllers: [
     {
@@ -165,7 +177,7 @@ const run = async () => {
 
   await page.goto(`${BASE}/?reset=1&airport=KMEM`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.kmem-bar');
-  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 10);
+  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 16);
 
   const stripOf = (cs) => page.locator('.strip', { hasText: cs });
   const rwyOf = async (cs) => (await stripOf(cs).locator('.anno[data-anno="12"] .anno__value').innerText()).trim();
@@ -208,7 +220,51 @@ const run = async () => {
 
   check('CFS909 (PROP C208 on RNAV GOETZ7) shows red error PROP≠RNAV', (await alertOf('CFS909')).includes('PROP≠RNAV') && (await stripOf('CFS909').locator('.route-alert--error').count()) === 1, await alertOf('CFS909'));
   check('CFS909 (PROP C208 EAST) still auto-assigned RWY 36C', (await rwyOf('CFS909')) === '36C', await rwyOf('CFS909'));
-  check('FDX910 (PROP AT76 No-SID IFR) has NO route alert and auto-assigned RWY 36C', (await alertOf('FDX910')) === '' && (await rwyOf('FDX910')) === '36C', `${await alertOf('FDX910')} / ${await rwyOf('FDX910')}`);
+  check('FDX910 (PROP AT76 No-SID IFR) shows red error PROP→ELVIS and auto-assigned RWY 36C', (await alertOf('FDX910')).includes('PROP→ELVIS') && (await stripOf('FDX910').locator('.route-alert--error').count()) === 1 && (await rwyOf('FDX910')) === '36C', `${await alertOf('FDX910')} / ${await rwyOf('FDX910')}`);
+  check('FDX915 (PROP AT76 on ELVIS4.ETWOO) has NO route alert and auto-assigned RWY 36C', (await alertOf('FDX915')) === '' && (await rwyOf('FDX915')) === '36C', `${await alertOf('FDX915')} / ${await rwyOf('FDX915')}`);
+  check('N172PAT (VFR PROP pattern at KMEM) has NO route alert', (await alertOf('N172PAT')) === '', await alertOf('N172PAT'));
+
+  await stripOf('FDX915').locator('.route-ok').click();
+  await page.waitForSelector('.kmem-popover--ok');
+  const propOkText = await page.locator('.kmem-popover--ok').innerText();
+  check(
+    'FDX915 (PROP ELVIS4.ETWOO) OK popover shows ELVIS4, HDG 045, 3,000 FT and PAT 1,300',
+    propOkText.includes('ELVIS4 departure, ETWOO transition') &&
+      propOkText.includes('045') &&
+      propOkText.includes('3,000 FT') &&
+      propOkText.includes('PAT 1,300'),
+    propOkText.replace(/\s+/g, ' '),
+  );
+  await page.keyboard.press('Escape');
+
+  await stripOf('N172PAT').locator('.route-ok').click();
+  await page.waitForSelector('.kmem-popover--ok');
+  const vfrPatText = await page.locator('.kmem-popover--ok').innerText();
+  check(
+    'N172PAT (VFR PROP pattern) OK popover shows PAT 1,300 FT and pattern altitude 1,300',
+    vfrPatText.includes('PAT 1,300 FT') && vfrPatText.includes('pattern altitude 1,300'),
+    vfrPatText.replace(/\s+/g, ' '),
+  );
+  await page.keyboard.press('Escape');
+
+  check('FDX911 (Eastbound GOETZ7 @ FL340 EVEN) shows ODD/EVEN warn', (await alertOf('FDX911')).includes('ODD/EVEN'), await alertOf('FDX911'));
+  check('FDX912 (DUCKZ5 + DIYAB mismatched trans) shows BAD TRANS error', (await alertOf('FDX912')).includes('BAD TRANS') && (await stripOf('FDX912').locator('.route-alert--error').count()) === 1, await alertOf('FDX912'));
+  check('N172MEM (VFR @ 18000ft Class A) shows VFR FL180+ error', (await alertOf('N172MEM')).includes('VFR FL180+'), await alertOf('N172MEM'));
+
+  // Open valid strip green ✓ popover on FDX101 to verify clearance phraseology, LC1 freq & RNAV (DCA 330)
+  await stripOf('FDX101').locator('.route-ok').click();
+  await page.waitForSelector('.kmem-popover--ok');
+  const okPopText = await page.locator('.kmem-popover--ok').innerText();
+  check(
+    'FDX101 valid OK popover shows clearance phraseology, LC1 128.425, RNAV (DCA 330), 5,000 FT',
+    okPopText.includes('cleared to KDFW') &&
+      okPopText.includes('DUCKZ5') &&
+      okPopText.includes('LC1 128.425') &&
+      okPopText.includes('RNAV (DCA 330)') &&
+      okPopText.includes('5,000 FT'),
+    okPopText.replace(/\s+/g, ' '),
+  );
+  await page.keyboard.press('Escape');
 
   // Verify alert badge is positioned to the RIGHT of route text on the same row
   const alertGeometry = await stripOf('FDX303').evaluate((node) => {
@@ -293,10 +349,36 @@ const run = async () => {
   await page.getByRole('button', { name: 'RE-ASSIGN RWY' }).click();
   check('RE-ASSIGN RWY updates manually overridden FDX202 to 18C', (await rwyOf('FDX202')) === '18C', await rwyOf('FDX202'));
 
+  // Verify SOUTH EAST RIBBZ heading resolves to 165 on 18C & LC2 119.700
+  await stripOf('FDX202').locator('.route-ok').click();
+  await page.waitForSelector('.kmem-popover--ok');
+  const southPopText = await page.locator('.kmem-popover--ok').innerText();
+  check(
+    'SOUTH flow FDX202 (RWY 18C) resolves RIBBZ heading to RNAV (DCA 165) and LC2 119.700',
+    southPopText.includes('RNAV (DCA 165)') && southPopText.includes('LC2 119.700'),
+    southPopText.replace(/\s+/g, ' '),
+  );
+  await page.keyboard.press('Escape');
+
+  // Verify SOUTH flow CRDA RWY 27 restriction on Heavy arrival FDX914 (B763) vs B752 (UPS808)
+  await stripOf('FDX914').locator('.anno[data-anno="12"]').click();
+  await page.waitForSelector('.rwy-picker');
+  const heavyPickerText = await page.locator('.rwy-picker').innerText();
+  check('SOUTH Heavy arrival (B763) RunwayPicker warns NO RWY 27 (HEAVY)', heavyPickerText.includes('NO RWY 27'));
+  await page.locator('.rwy-picker__btn', { hasText: '27' }).click();
+  check('Assigning RWY 27 to Heavy arrival in SOUTH flow flags Box 12 mismatch', (await stripOf('FDX914').locator('.anno--rwy-mismatch').count()) === 1);
+
+  await stripOf('UPS808').locator('.anno[data-anno="12"]').click();
+  await page.waitForSelector('.rwy-picker');
+  const b757PickerText = await page.locator('.rwy-picker').innerText();
+  check('SOUTH B752 (CWT E) arrival RunwayPicker shows RWY 27 OK (E–I)', b757PickerText.includes('RWY 27 OK'));
+  await page.locator('.rwy-picker__btn', { hasText: '27' }).click();
+  check('Assigning RWY 27 to B752 (CWT E) arrival in SOUTH flow has NO mismatch', (await stripOf('UPS808').locator('.anno--rwy-mismatch').count()) === 0);
+
   // Test RTE ALERTS filter button
   await page.locator('.kmem-bar__pill.is-alert').click();
   const filteredCount = await page.locator('.rack .strip').count();
-  check('RTE ALERTS filter shows only strips with route alerts (5 strips when M03 approved)', filteredCount === 5, String(filteredCount));
+  check('RTE ALERTS filter shows only strips with route alerts (9 strips when M03 approved)', filteredCount === 9, String(filteredCount));
   await page.locator('.kmem-bar__pill.is-alert').click();
 
   check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));

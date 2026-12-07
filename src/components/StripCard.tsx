@@ -4,7 +4,7 @@ import type { AnnotationKey, FullStrip } from '../types';
 import { NUMPAD_ORDER } from '../types';
 import { formatHhmm, truncateWithStars } from '../lib/format';
 import { isRunwayCompliantWithKmem } from '../lib/kmem';
-import type { KmemDepartureCheck } from '../lib/kmem';
+import type { KmemArrivalCrdaCheck, KmemDepartureCheck } from '../lib/kmem';
 import { RunwayPicker } from './RunwayPicker';
 import { KmemRouteAlert } from './KmemRouteAlert';
 
@@ -17,6 +17,7 @@ interface AnnotationBoxProps {
   airportIcao?: string;
   callsign?: string;
   kmemCheck?: KmemDepartureCheck;
+  kmemArrivalCrda?: KmemArrivalCrdaCheck;
   runwayManual?: boolean;
   onResetAutoRunway?: () => void;
   onClick: () => void;
@@ -35,6 +36,7 @@ function AnnotationBox({
   airportIcao,
   callsign,
   kmemCheck,
+  kmemArrivalCrda,
   runwayManual,
   onResetAutoRunway,
   onClick,
@@ -47,7 +49,16 @@ function AnnotationBox({
   const inputRef = useRef<HTMLInputElement>(null);
   const skipBlurRef = useRef(false);
   const isRunwayBox = label === '12' && Boolean(runways?.length);
-  const runwayMismatch = isRunwayBox && Boolean(value) && !isRunwayCompliantWithKmem(value, kmemCheck);
+  const crdaRwy27Violation = Boolean(
+    isRunwayBox &&
+      kmemArrivalCrda?.applicable &&
+      !kmemArrivalCrda.authorizedRwy27 &&
+      value.trim().toUpperCase().split('/')[0] === '27',
+  );
+  const runwayMismatch =
+    isRunwayBox &&
+    Boolean(value) &&
+    (!isRunwayCompliantWithKmem(value, kmemCheck) || crdaRwy27Violation);
   const runwayIsAuto = isRunwayBox && Boolean(value) && Boolean(kmemCheck?.applicable && kmemCheck.assignedRunway) && !runwayManual;
 
   useEffect(() => {
@@ -78,11 +89,13 @@ function AnnotationBox({
       data-anno={label}
       title={
         isRunwayBox
-          ? runwayMismatch && kmemCheck?.assignedRunway
-            ? `Box 12 · DEP RWY ${value} (与 KMEM SOP ${kmemCheck.flow.toUpperCase()} 流向推荐 ${kmemCheck.assignedRunway} / ${kmemCheck.eligibleRunways.join('/')} 不符，点击修改)`
-            : value
-              ? `Box 12 · DEP RWY ${value}${runwayIsAuto ? ` (KMEM SOP 自动分配 · ${kmemCheck?.side ?? ''}${kmemCheck?.gateGroup ? `/${kmemCheck.gateGroup}` : ''})` : ''} (Click to change)`
-              : `Box 12 · Select DEP RWY (${airportIcao || ''})`
+          ? crdaRwy27Violation
+            ? `Box 12 · RWY 27 (${kmemArrivalCrda?.reason ?? 'CRDA 限制'})`
+            : runwayMismatch && kmemCheck?.assignedRunway
+              ? `Box 12 · DEP RWY ${value} (与 KMEM SOP ${kmemCheck.flow.toUpperCase()} 流向推荐 ${kmemCheck.assignedRunway} / ${kmemCheck.eligibleRunways.join('/')} 不符，点击修改)`
+              : value
+                ? `Box 12 · DEP RWY ${value}${runwayIsAuto ? ` (KMEM SOP 自动分配 · ${kmemCheck?.side ?? ''}${kmemCheck?.gateGroup ? `/${kmemCheck.gateGroup}` : ''})` : ''} (Click to change)`
+                : `Box 12 · Select DEP RWY (${airportIcao || ''})`
           : value
             ? `${label}: ${value}`
             : `Box ${label}`
@@ -143,6 +156,7 @@ function AnnotationBox({
           runways={runways}
           value={value}
           kmemCheck={kmemCheck}
+          kmemArrivalCrda={kmemArrivalCrda}
           runwayManual={runwayManual}
           onSelect={(runway) => onChange(runway)}
           onStep={onStep}
@@ -160,6 +174,7 @@ interface Props {
   editingKey: AnnotationKey | null;
   runways?: readonly string[];
   kmemCheck?: KmemDepartureCheck;
+  kmemArrivalCrda?: KmemArrivalCrdaCheck;
   onResetAutoRunway?: () => void;
   onSelect: (event: MouseEvent) => void;
   onContext: (event: MouseEvent) => void;
@@ -177,6 +192,7 @@ export function StripCard({
   editingKey,
   runways,
   kmemCheck,
+  kmemArrivalCrda,
   onResetAutoRunway,
   onSelect,
   onContext,
@@ -194,6 +210,7 @@ export function StripCard({
   const filing = data.vatsim?.flight_plan ?? null;
   const showDepartureFields = isDeparture || isLive;
   const hasRouteAlert = Boolean(kmemCheck?.applicable && kmemCheck.issues.length > 0);
+  const showKmemBadge = Boolean(kmemCheck?.applicable && kmemCheck.hasFlightPlan);
 
   const renderBox = (key: AnnotationKey, wide = false) => (
     <AnnotationBox
@@ -206,6 +223,7 @@ export function StripCard({
       airportIcao={data.facilityId || data.departureAirport}
       callsign={data.callsign}
       kmemCheck={key === '12' ? kmemCheck : undefined}
+      kmemArrivalCrda={key === '12' ? kmemArrivalCrda : undefined}
       runwayManual={key === '12' ? strip.runwayManual : undefined}
       onResetAutoRunway={key === '12' ? onResetAutoRunway : undefined}
       onClick={() => onAnnotationClick(key)}
@@ -279,11 +297,16 @@ export function StripCard({
                   <div className="strip__meta-grow">
                     <dt>RTE</dt>
                     <dd title={data.route}>
-                      {truncateWithStars(data.route || '-', hasRouteAlert ? 14 : 24)}
+                      {truncateWithStars(data.route || '-', hasRouteAlert ? 14 : showKmemBadge ? 21 : 24)}
                     </dd>
                   </div>
-                  {hasRouteAlert && kmemCheck && (
-                    <KmemRouteAlert check={kmemCheck} callsign={data.callsign} route={data.route} />
+                  {showKmemBadge && kmemCheck && (
+                    <KmemRouteAlert
+                      check={kmemCheck}
+                      callsign={data.callsign}
+                      route={data.route}
+                      activeRunway={annotations['12']}
+                    />
                   )}
                 </dl>
                 {isLive && filing && (

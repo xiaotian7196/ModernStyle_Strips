@@ -14,12 +14,13 @@ import { playSound } from './lib/sound';
 import { adaptVatsimAircraft, createAirportIndex, deriveSurfaceAircraft, extractAirportAtis } from './lib/vatsim';
 import {
   KMEM_ICAO,
+  analyzeKmemArrivalCrda,
   analyzeKmemDeparture,
   getKmemM03Window,
   inputFromPlan,
   resolveKmemFlow,
 } from './lib/kmem';
-import type { KmemDepartureCheck } from './lib/kmem';
+import type { KmemArrivalCrdaCheck, KmemDepartureCheck } from './lib/kmem';
 import { createVatsimFacility } from './data/facilities';
 import { useClock } from './hooks/useClock';
 import { useVatsimAirportInfo, useVatsimMetar, useVatsimNetwork } from './hooks/useVatsimNetwork';
@@ -152,6 +153,20 @@ export default function App() {
     }
     return map;
   }, [isKmem, kmemFlowResolution, kmemM03Window, state.flightPlans, airportIndex.byId]);
+  const kmemArrivalCrdaByPlanId = useMemo<ReadonlyMap<string, KmemArrivalCrdaCheck> | undefined>(() => {
+    if (!isKmem || !kmemFlowResolution) return undefined;
+    const map = new Map<string, KmemArrivalCrdaCheck>();
+    for (const plan of state.flightPlans) {
+      if (plan.kind !== 'arrival') continue;
+      const crda = analyzeKmemArrivalCrda(
+        plan.aircraftType,
+        plan.vatsim?.flight_plan ?? null,
+        kmemFlowResolution.flow,
+      );
+      if (crda.applicable) map.set(plan.id, crda);
+    }
+    return map;
+  }, [isKmem, kmemFlowResolution, state.flightPlans]);
 
   const vatsimSyncKey =
     network.data && selectedAirport
@@ -762,12 +777,13 @@ export default function App() {
   });
 
   const kmemBoardContext = useMemo<KmemBoardContext | undefined>(() => {
-    if (!isKmem || !kmemFlowResolution || !kmemM03Window || !kmemChecksByPlanId) return undefined;
+    if (!isKmem || !kmemFlowResolution || !kmemM03Window || !kmemChecksByPlanId || !kmemArrivalCrdaByPlanId) return undefined;
     return {
       flowResolution: kmemFlowResolution,
       flowMode: state.settings.kmemFlowMode,
       m03Window: kmemM03Window,
       checksByPlanId: kmemChecksByPlanId,
+      arrivalCrdaByPlanId: kmemArrivalCrdaByPlanId,
       onFlowModeChange: (mode) => {
         dispatch({ type: 'SET_SETTINGS', patch: { kmemFlowMode: mode } });
         sound('click');
@@ -801,6 +817,7 @@ export default function App() {
     kmemFlowResolution,
     kmemM03Window,
     kmemChecksByPlanId,
+    kmemArrivalCrdaByPlanId,
     kmemAutoRunways,
     state.settings.kmemFlowMode,
     sound,
@@ -932,6 +949,7 @@ export default function App() {
             facility={displayFacility ?? facility}
             plans={state.flightPlans}
             kmemChecks={kmemChecksByPlanId}
+            kmemArrivalCrda={kmemArrivalCrdaByPlanId}
             status={network.status}
             updatedAt={network.data?.general.update_timestamp ?? null}
             connectedClients={network.data?.general.connected_clients ?? 0}
