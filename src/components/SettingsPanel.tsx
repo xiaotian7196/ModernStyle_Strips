@@ -86,7 +86,7 @@ export function SettingsPanel({ settings, rackCount, onSettings, onClose }: Prop
             <div className="setting__row">
               <div>
                 <span className="setting__label">字体大小 / FONT SIZE</span>
-                <p>实时缩放进程单呼号、航路、标注格、KMEM 提示及面板文字大小。</p>
+                <p>实时缩放进程单呼号、航路、标注格、SOP 提示及面板文字大小。</p>
               </div>
               <span className="font-scale__badge" aria-live="polite">
                 {fontScale}%

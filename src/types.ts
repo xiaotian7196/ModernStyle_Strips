@@ -277,6 +277,8 @@ export interface Settings {
   kmemM03Mode: 'auto' | 'open' | 'closed';
   /** KBNA active flow override: auto (ATIS/METAR) or manual NORTH / SOUTH. */
   kbnaFlowMode: 'auto' | 'north' | 'south';
+  /** KFSM active flow override: auto (ATIS/METAR) or manual WEST(26) / EAST(08) / ONLY 20 / ONLY 02. */
+  kfsmFlowMode: 'auto' | 'west' | 'east' | 'south' | 'north';
   /** UI & strip typography scale percentage (85-135, default 100). */
   fontScale: number;
 }

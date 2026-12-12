@@ -266,6 +266,7 @@ export const initialSettings = (): Settings => ({
   kmemFlowMode: 'auto',
   kmemM03Mode: 'auto',
   kbnaFlowMode: 'auto',
+  kfsmFlowMode: 'auto',
   fontScale: 100,
 });
 

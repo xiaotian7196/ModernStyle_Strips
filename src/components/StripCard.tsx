@@ -49,7 +49,11 @@ function AnnotationBox({
   const inputRef = useRef<HTMLInputElement>(null);
   const skipBlurRef = useRef(false);
   const isRunwayBox = label === '12' && Boolean(runways?.length);
-  const cleanRunway = value.trim().toUpperCase().split('/')[0] ?? '';
+  const rawRunway = value.trim().toUpperCase().split('/')[0] ?? '';
+  const cleanRunway =
+    airportIcao === 'KFSM' && (rawRunway === '2' || rawRunway === '8')
+      ? `0${rawRunway}`
+      : rawRunway;
   const arrivalRwyWarn = Boolean(
     isRunwayBox &&
       kmemArrivalCrda?.applicable &&

@@ -8,27 +8,51 @@ import { getAirportRunways } from '../lib/vatsim';
 import type {
   KmemArrivalCrdaCheck,
   KmemDepartureCheck,
-  KmemFlowMode,
   KmemFlowResolution,
   KmemM03Mode,
   KmemM03WindowStatus,
+  SopAirportIcao,
+  SopFlowMode,
 } from '../lib/kmem';
 import { StripCard } from './StripCard';
 import { HalfStripCard } from './HalfStripCard';
 import { SeparatorRow } from './SeparatorRow';
 
 export interface KmemBoardContext {
-  airportIcao: 'KMEM' | 'KBNA';
+  airportIcao: SopAirportIcao;
   flowResolution: KmemFlowResolution;
-  flowMode: KmemFlowMode;
+  flowMode: SopFlowMode;
   m03Window?: KmemM03WindowStatus | null;
   checksByPlanId: ReadonlyMap<string, KmemDepartureCheck>;
   arrivalCrdaByPlanId: ReadonlyMap<string, KmemArrivalCrdaCheck>;
-  onFlowModeChange: (mode: KmemFlowMode) => void;
+  onFlowModeChange: (mode: SopFlowMode) => void;
   onM03ModeChange?: (mode: KmemM03Mode) => void;
   onReassignAllRunways: () => void;
   onResetAutoRunway: (itemId: string, runway: string) => void;
 }
+
+const FLOW_BUTTONS: Record<
+  SopAirportIcao,
+  readonly { mode: SopFlowMode; label: string; title: string }[]
+> = {
+  KMEM: [
+    { mode: 'auto', label: 'AUTO', title: '自动根据 KMEM ATIS / METAR 风向决定北向或南向运行（静风默认 NORTH）' },
+    { mode: 'north', label: 'NORTH (36L·36C)', title: 'SOP 4-1-4.a 北向离场: WEST→36L · EAST→36C' },
+    { mode: 'south', label: 'SOUTH (18R·18C)', title: 'SOP 4-1-4.b 南向离场: WEST→18R · EAST→18C' },
+  ],
+  KBNA: [
+    { mode: 'auto', label: 'AUTO', title: '自动根据 KBNA ATIS / METAR 风向决定北向或南向运行（静风默认 SOUTH）' },
+    { mode: 'north', label: 'NORTH (02L·02R)', title: 'SOP 4-1-4.a 北向离场: DRW→02L · DRE→02R' },
+    { mode: 'south', label: 'SOUTH (20R·20C)', title: 'SOP 4-1-4.b 南向离场: DRW→20R · DRE→20C' },
+  ],
+  KFSM: [
+    { mode: 'auto', label: 'AUTO', title: '自动根据 KFSM ATIS / METAR 风向决定主跑道 26/08（静风默认 RWY 26）' },
+    { mode: 'west', label: 'WEST (26)', title: 'SOP 2-1-4.a: RWY 26 离场走廊 240 / 255 / 270（8NM / ≤5,000 MSL）' },
+    { mode: 'east', label: 'EAST (08)', title: 'SOP 2-1-4.a: RWY 08 离场走廊 060 / 075 / 090（8NM / ≤5,000 MSL）' },
+    { mode: 'south', label: 'ONLY 20', title: 'SOP 2-1-4.a: 仅 RWY 20 启用，离场走廊 170 / 190 / 210' },
+    { mode: 'north', label: 'ONLY 02', title: 'SOP 2-1-4.a: 仅 RWY 02 启用，离场走廊 170 / 190 / 210' },
+  ],
+};
 
 interface Props {
   bay: Bay;
@@ -320,42 +344,17 @@ export function BayBoard({
           <div className="kmem-bar__group">
             <span className="kmem-bar__label">{kmem.airportIcao} SOP FLOW</span>
             <div className="kmem-bar__seg" role="group" aria-label={`${kmem.airportIcao} active runway flow`}>
-              <button
-                type="button"
-                className={kmem.flowMode === 'auto' ? 'is-active' : ''}
-                onClick={() => kmem.onFlowModeChange('auto')}
-                title={
-                  kmem.airportIcao === 'KBNA'
-                    ? '自动根据 KBNA ATIS / METAR 风向决定北向或南向运行（静风默认 SOUTH）'
-                    : '自动根据 KMEM ATIS / METAR 风向决定北向或南向运行（静风默认 NORTH）'
-                }
-              >
-                AUTO
-              </button>
-              <button
-                type="button"
-                className={kmem.flowMode === 'north' ? 'is-active' : ''}
-                onClick={() => kmem.onFlowModeChange('north')}
-                title={
-                  kmem.airportIcao === 'KBNA'
-                    ? 'SOP 4-1-4.a 北向离场: DRW→02L · DRE→02R'
-                    : 'SOP 4-1-4.a 北向离场: WEST→36L · EAST→36C'
-                }
-              >
-                {kmem.airportIcao === 'KBNA' ? 'NORTH (02L·02R)' : 'NORTH (36L·36C)'}
-              </button>
-              <button
-                type="button"
-                className={kmem.flowMode === 'south' ? 'is-active' : ''}
-                onClick={() => kmem.onFlowModeChange('south')}
-                title={
-                  kmem.airportIcao === 'KBNA'
-                    ? 'SOP 4-1-4.b 南向离场: DRW→20R · DRE→20C'
-                    : 'SOP 4-1-4.b 南向离场: WEST→18R · EAST→18C'
-                }
-              >
-                {kmem.airportIcao === 'KBNA' ? 'SOUTH (20R·20C)' : 'SOUTH (18R·18C)'}
-              </button>
+              {FLOW_BUTTONS[kmem.airportIcao].map((button) => (
+                <button
+                  key={button.mode}
+                  type="button"
+                  className={kmem.flowMode === button.mode ? 'is-active' : ''}
+                  onClick={() => kmem.onFlowModeChange(button.mode)}
+                  title={button.title}
+                >
+                  {button.label}
+                </button>
+              ))}
             </div>
             <span className="kmem-bar__reason">
               {kmem.flowResolution.reason} · DEP {kmem.flowResolution.departingRunways.join('/')}

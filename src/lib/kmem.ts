@@ -11,8 +11,11 @@ export const KMEM_ICAO = 'KMEM';
 const KMEM_LAT = 35.042417;
 const KMEM_LON = -89.976667;
 
+export type SopAirportIcao = 'KMEM' | 'KBNA' | 'KFSM';
 export type KmemFlow = 'north' | 'south';
 export type KmemFlowMode = 'auto' | 'north' | 'south';
+export type SopFlow = 'north' | 'south' | 'east' | 'west';
+export type SopFlowMode = 'auto' | SopFlow;
 export type KmemM03Mode = 'auto' | 'open' | 'closed';
 export type KmemSector = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST';
 export type KmemSide = 'WEST' | 'EAST';
@@ -21,13 +24,13 @@ export type KmemM03Rule = 'none' | 'night-window' | 'always';
 export type KmemHeadingMode = 'rnav' | 'assigned' | 'rwy-hdg';
 
 export interface KmemLocalSector {
-  id: 'LC1' | 'LC2' | 'LC3';
+  id: 'LC' | 'LC1' | 'LC2' | 'LC3';
   frequency: string;
 }
 
 export interface KmemArrivalCrdaCheck {
   applicable: boolean;
-  flow: KmemFlow;
+  flow: SopFlow;
   authorizedRwy27: boolean;
   reason: string;
   headerLabel?: string;
@@ -44,10 +47,10 @@ export interface KmemRouteIssue {
 }
 
 export interface KmemFlowResolution {
-  flow: KmemFlow;
+  flow: SopFlow;
   source: 'manual' | 'atis' | 'metar' | 'calm-default';
   reason: string;
-  departingRunways: readonly [string, string];
+  departingRunways: readonly string[];
   arrivingRunways: readonly string[];
 }
 
@@ -59,10 +62,10 @@ export interface KmemM03WindowStatus {
 }
 
 export interface KmemDepartureCheck {
-  airportIcao?: 'KMEM' | 'KBNA';
+  airportIcao?: SopAirportIcao;
   applicable: boolean;
   hasFlightPlan: boolean;
-  flow: KmemFlow;
+  flow: SopFlow;
   procedureKind: 'rnav-sid' | 'elvis' | 'nashv' | 'no-sid' | 'vfr' | 'local' | 'no-fp';
   filedProcedure: string | null;
   currentProcedure: string | null;
@@ -70,6 +73,7 @@ export interface KmemDepartureCheck {
   isTurbojet: boolean;
   sector: KmemSector | null;
   side: KmemSide | null;
+  destBearing?: number | null;
   gateGroup: string | null;
   assignedRunway: string | null;
   eligibleRunways: readonly string[];
@@ -992,11 +996,13 @@ export const collectCruisingAltitudeIssues = (params: {
   destDistNm: number | null;
   magVarWestDeg: number;
   vfrMinAglRefFt?: number;
+  vfrSopRefPrefix?: string;
   addIssue: (issue: KmemRouteIssue) => void;
 }): void => {
   const { filedAltFt, isVfr, isLocalIfr, destIcao, destBearing, destDistNm, magVarWestDeg, addIssue } = params;
+  const vfrRefPrefix = params.vfrSopRefPrefix ?? 'SOP 4-1-2.a / ';
   if (filedAltFt === null) return;
-  const magCourse = destBearing !== null ? (destBearing + magVarWestDeg) % 360 : null;
+  const magCourse = destBearing !== null ? ((destBearing + magVarWestDeg) % 360 + 360) % 360 : null;
   // Leave an ±8° deadband around 000°/180° magnetic to avoid false alarms on near-due-N/S routes.
   const hasClearHemisphere =
     magCourse !== null &&
@@ -1011,7 +1017,7 @@ export const collectCruisingAltitudeIssues = (params: {
         severity: 'error',
         title: `VFR 禁止申请 A 类空域高度 (${formatAltShort(filedAltFt)})`,
         detail: `18,000 ft MSL 及以上为 A 类空域，仅允许 IFR 飞行；请修正为合适的 VFR 高度。`,
-        sopRef: 'SOP 4-1-2.a / 91.135',
+        sopRef: `${vfrRefPrefix}91.135`,
       });
     } else if (filedAltFt > (params.vfrMinAglRefFt ?? 3500)) {
       const endsIn500 = filedAltFt % 1000 === 500;
@@ -1025,7 +1031,7 @@ export const collectCruisingAltitudeIssues = (params: {
           detail: hasClearHemisphere
             ? `目的地 ${destIcao} 磁航迹约 ${String(Math.round(magCourse!)).padStart(3, '0')}°（${eastbound ? '东行 000°–179° 应选奇数+500 ft' : '西行 180°–359° 应选偶数+500 ft'}），3,000 ft AGL 以上 VFR 高度建议修正。`
             : `3,000 ft AGL 以上 VFR 巡航高度应为整千英尺 + 500 ft（东行奇数+500，西行偶数+500）。`,
-          sopRef: 'SOP 4-1-2.a / 91.159',
+          sopRef: `${vfrRefPrefix}91.159`,
         });
       }
     }
@@ -1113,6 +1119,7 @@ export interface KmemCheckInput {
   flightRules: string;
   requestedAlt: string;
   route: string;
+  remarks?: string;
   vatsimFlightPlan: VatsimFlightPlanData | null;
   hasFlightPlan: boolean;
 }
@@ -1128,6 +1135,7 @@ export const inputFromPlan = (plan: FlightPlan): KmemCheckInput => ({
   flightRules: plan.flightRules,
   requestedAlt: plan.requestedAlt,
   route: plan.route,
+  remarks: plan.remarks,
   vatsimFlightPlan: plan.vatsim?.flight_plan ?? null,
   hasFlightPlan: Boolean(plan.vatsim ? plan.vatsim.flight_plan : plan.route || plan.destination),
 });
@@ -1143,6 +1151,7 @@ export const inputFromSnapshot = (data: StripSnapshot): KmemCheckInput => ({
   flightRules: data.flightRules,
   requestedAlt: data.requestedAlt,
   route: data.route,
+  remarks: data.remarks,
   vatsimFlightPlan: data.vatsim?.flight_plan ?? null,
   hasFlightPlan: Boolean(data.vatsim ? data.vatsim.flight_plan : data.route || data.destination),
 });
@@ -1749,7 +1758,7 @@ export const analyzeKmemDeparture = (
   };
 };
 
-/** Checks whether a controller-assigned runway in Box 12 matches KMEM/KBNA SOP for this departure. */
+/** Checks whether a controller-assigned runway in Box 12 matches KMEM/KBNA/KFSM SOP for this departure. */
 export const isRunwayCompliantWithKmem = (
   runway: string,
   check: KmemDepartureCheck | undefined,
@@ -1758,6 +1767,9 @@ export const isRunwayCompliantWithKmem = (
   const clean = runway.trim().toUpperCase().split('/')[0] ?? '';
   if (!clean) return true;
   if (check.airportIcao === 'KBNA' && (clean === '2L' || clean === '2C' || clean === '2R')) {
+    return check.eligibleRunways.includes(`0${clean}`);
+  }
+  if (check.airportIcao === 'KFSM' && (clean === '2' || clean === '8')) {
     return check.eligibleRunways.includes(`0${clean}`);
   }
   return check.eligibleRunways.includes(clean);

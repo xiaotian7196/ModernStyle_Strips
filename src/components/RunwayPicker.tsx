@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getKmemLocalSector, resolveKmemHeading } from '../lib/kmem';
 import { getKbnaLocalSector, resolveKbnaHeading } from '../lib/kbna';
+import { getKfsmLocalSector, resolveKfsmHeading } from '../lib/kfsm';
 import type { KmemArrivalCrdaCheck, KmemDepartureCheck } from '../lib/kmem';
 
 interface Props {
@@ -115,13 +116,21 @@ export function RunwayPicker({
 
       {kmemCheck?.applicable && kmemCheck.assignedRunway && (() => {
         const isKbna = kmemCheck.airportIcao === 'KBNA';
+        const isKfsm = kmemCheck.airportIcao === 'KFSM';
         const kbnaResolved = isKbna ? resolveKbnaHeading(kmemCheck, current || kmemCheck.assignedRunway) : null;
-        const heading = isKbna ? kbnaResolved?.heading ?? null : resolveKmemHeading(kmemCheck, current || kmemCheck.assignedRunway);
+        const kfsmResolved = isKfsm ? resolveKfsmHeading(kmemCheck, current || kmemCheck.assignedRunway) : null;
+        const heading = isKbna
+          ? kbnaResolved?.heading ?? null
+          : isKfsm
+            ? kfsmResolved?.heading ?? null
+            : resolveKmemHeading(kmemCheck, current || kmemCheck.assignedRunway);
         const rnavFix = isKbna ? kbnaResolved?.rnavInitialFix ?? null : null;
         const lc =
           (isKbna
             ? getKbnaLocalSector(current || kmemCheck.assignedRunway)
-            : getKmemLocalSector(current || kmemCheck.assignedRunway)) ?? kmemCheck.localSector;
+            : isKfsm
+              ? getKfsmLocalSector(current || kmemCheck.assignedRunway)
+              : getKmemLocalSector(current || kmemCheck.assignedRunway)) ?? kmemCheck.localSector;
         return (
           <div className="rwy-picker__sop">
             <div className="rwy-picker__sop-row">
@@ -139,9 +148,11 @@ export function RunwayPicker({
                     ? rnavFix
                       ? `RNAV to ${rnavFix} (DTA ${heading})`
                       : `HDG ${heading}`
-                    : kmemCheck.headingMode === 'rnav'
-                      ? `RNAV (DCA ${heading})`
-                      : `HDG ${heading}`}
+                    : isKfsm
+                      ? `HDG ${heading}`
+                      : kmemCheck.headingMode === 'rnav'
+                        ? `RNAV (DCA ${heading})`
+                        : `HDG ${heading}`}
                 </span>
               )}
               <span>
@@ -152,6 +163,7 @@ export function RunwayPicker({
                     : `INIT ${kmemCheck.initialAltitudeFt}FT${kmemCheck.isTurbojet ? '' : ` · PAT ${kmemCheck.patternAltitudeFt}FT`}`}
               </span>
               {lc && <span>{lc.id} {lc.frequency}</span>}
+              {isKfsm && kfsmResolved?.note && <span>{kfsmResolved.note}</span>}
               {kmemCheck.eligibleRunways.length > 1 && (
                 <span>{isKbna ? 'ACTIVE' : '3-1-1'}: {kmemCheck.eligibleRunways.join('/')}</span>
               )}

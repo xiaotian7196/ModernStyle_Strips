@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getKmemLocalSector, resolveKmemHeading } from '../lib/kmem';
 import { getKbnaLocalSector, resolveKbnaHeading } from '../lib/kbna';
+import { getKfsmLocalSector, resolveKfsmHeading } from '../lib/kfsm';
 import type { KmemDepartureCheck } from '../lib/kmem';
 
 interface Props {
@@ -74,16 +75,25 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
 
   const airport = check.airportIcao ?? 'KMEM';
   const isKbna = airport === 'KBNA';
+  const isKfsm = airport === 'KFSM';
   const hasIssues = check.issues.length > 0 && Boolean(check.primaryBadge);
   const extraCount = Math.max(0, check.issues.length - 1);
   const severity = check.highestSeverity ?? 'warn';
   const effectiveRunway = activeRunway?.trim() || check.assignedRunway;
   const kbnaResolved = isKbna ? resolveKbnaHeading(check, effectiveRunway) : null;
-  const resolvedHeading = isKbna ? kbnaResolved?.heading ?? null : resolveKmemHeading(check, effectiveRunway);
+  const kfsmResolved = isKfsm ? resolveKfsmHeading(check, effectiveRunway) : null;
+  const resolvedHeading = isKbna
+    ? kbnaResolved?.heading ?? null
+    : isKfsm
+      ? kfsmResolved?.heading ?? null
+      : resolveKmemHeading(check, effectiveRunway);
   const rnavInitialFix = isKbna ? kbnaResolved?.rnavInitialFix ?? null : null;
   const localSector =
-    (isKbna ? getKbnaLocalSector(effectiveRunway) : getKmemLocalSector(effectiveRunway)) ??
-    check.localSector;
+    (isKbna
+      ? getKbnaLocalSector(effectiveRunway)
+      : isKfsm
+        ? getKfsmLocalSector(effectiveRunway)
+        : getKmemLocalSector(effectiveRunway)) ?? check.localSector;
 
   const headingDisplay = !resolvedHeading
     ? '—'
@@ -93,15 +103,27 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
         : check.headingMode === 'rnav'
           ? `DTA ${resolvedHeading}`
           : resolvedHeading
-      : check.headingMode === 'rnav'
-        ? `RNAV (DCA ${resolvedHeading})`
-        : resolvedHeading;
+      : isKfsm
+        ? resolvedHeading
+        : check.headingMode === 'rnav'
+          ? `RNAV (DCA ${resolvedHeading})`
+          : resolvedHeading;
 
-  const proceduralNote =
-    check.proceduralNote &&
-    (!check.proceduralNote.startsWith('345 HDG') || resolvedHeading === '345')
+  const proceduralNote = isKfsm
+    ? kfsmResolved?.note ?? check.proceduralNote ?? null
+    : check.proceduralNote &&
+        (!check.proceduralNote.startsWith('345 HDG') || resolvedHeading === '345')
       ? check.proceduralNote
       : null;
+
+  const kfsmFlowLabel =
+    check.flow === 'west'
+      ? 'WEST (26)'
+      : check.flow === 'east'
+        ? 'EAST (08)'
+        : check.flow === 'south'
+          ? 'ONLY 20'
+          : 'ONLY 02';
 
   const altSummary =
     check.procedureKind === 'vfr'
@@ -229,11 +251,11 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
                 </dd>
               </div>
               <div>
-                <dt>{isKbna ? 'FLOW / TRACON' : 'FLOW / GATE'}</dt>
+                <dt>{isKbna || isKfsm ? 'FLOW / TRACON' : 'FLOW / GATE'}</dt>
                 <dd>
-                  {isKbna ? (
+                  {isKbna || isKfsm ? (
                     <>
-                      {check.flow.toUpperCase()}
+                      {isKfsm ? kfsmFlowLabel : check.flow.toUpperCase()}
                       {check.gateGroup ? ` · ${check.gateGroup}` : check.side ? ` · ${check.side}` : ''}
                       {check.departureRadar && <small> ({check.departureRadar})</small>}
                     </>
@@ -247,7 +269,7 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
                 </dd>
               </div>
               <div>
-                <dt>{isKbna ? 'RNAV / DTA HDG' : 'INIT HDG'}</dt>
+                <dt>{isKbna ? 'RNAV / DTA HDG' : isKfsm ? 'CORRIDOR HDG' : 'INIT HDG'}</dt>
                 <dd>
                   {headingDisplay}
                   {proceduralNote && <small> · {proceduralNote}</small>}
