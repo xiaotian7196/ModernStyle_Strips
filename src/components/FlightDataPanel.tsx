@@ -176,29 +176,34 @@ export function FlightDataPanel({
                         {kmemCheck?.applicable && (
                           <>
                             <div>
-                              <dt>KMEM SOP RWY / LC</dt>
+                              <dt>{kmemCheck.airportIcao ?? 'KMEM'} SOP RWY / LC</dt>
                               <dd>
                                 {kmemCheck.assignedRunway ?? '—'}
                                 {kmemCheck.eligibleRunways.length > 1 ? ` (${kmemCheck.eligibleRunways.join('/')})` : ''}
                                 {kmemCheck.localSector ? ` · ${kmemCheck.localSector.id} ${kmemCheck.localSector.frequency}` : ''}
+                                {kmemCheck.departureRadar ? ` · ${kmemCheck.departureRadar}` : ''}
                               </dd>
                             </div>
                             <div>
-                              <dt>KMEM INIT HDG / ALT</dt>
+                              <dt>{kmemCheck.airportIcao ?? 'KMEM'} INIT HDG / ALT</dt>
                               <dd>
-                                {kmemCheck.initialHeading
-                                  ? kmemCheck.headingMode === 'rnav'
-                                    ? `RNAV (DCA ${kmemCheck.initialHeading})`
-                                    : kmemCheck.initialHeading
-                                  : '—'}{' '}
+                                {kmemCheck.rnavInitialFix
+                                  ? `RNAV to ${kmemCheck.rnavInitialFix} (DTA ${kmemCheck.initialHeading ?? '—'})`
+                                  : kmemCheck.initialHeading
+                                    ? kmemCheck.headingMode === 'rnav'
+                                      ? `RNAV (DCA ${kmemCheck.initialHeading})`
+                                      : kmemCheck.initialHeading
+                                    : '—'}{' '}
                                 ·{' '}
                                 {kmemCheck.procedureKind === 'vfr'
                                   ? `PAT ${kmemCheck.patternAltitudeFt} FT`
-                                  : `${kmemCheck.initialAltitudeFt} FT${kmemCheck.isTurbojet ? '' : ` (PAT ${kmemCheck.patternAltitudeFt} FT)`}`}
+                                  : kmemCheck.initialAltitudeLabel
+                                    ? kmemCheck.initialAltitudeLabel
+                                    : `${kmemCheck.initialAltitudeFt} FT${kmemCheck.isTurbojet ? '' : ` (PAT ${kmemCheck.patternAltitudeFt} FT)`}`}
                               </dd>
                             </div>
                             <div>
-                              <dt>KMEM ROUTE CHECK</dt>
+                              <dt>{kmemCheck.airportIcao ?? 'KMEM'} ROUTE CHECK</dt>
                               <dd>
                                 {kmemCheck.issues.length
                                   ? kmemCheck.issues.map((issue) => `${issue.code}: ${issue.title}`).join(' / ')
@@ -207,7 +212,7 @@ export function FlightDataPanel({
                             </div>
                             {kmemCheck.clearanceText && (
                               <div>
-                                <dt>KMEM CLEARANCE</dt>
+                                <dt>{kmemCheck.airportIcao ?? 'KMEM'} CLEARANCE</dt>
                                 <dd>{kmemCheck.clearanceText}</dd>
                               </div>
                             )}
@@ -215,7 +220,7 @@ export function FlightDataPanel({
                         )}
                         {arrivalCrda?.applicable && (
                           <div>
-                            <dt>KMEM CRDA RWY 27</dt>
+                            <dt>{arrivalCrda.headerLabel ?? 'KMEM CRDA RWY 27'}</dt>
                             <dd>{arrivalCrda.reason}</dd>
                           </div>
                         )}

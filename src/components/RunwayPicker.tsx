@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getKmemLocalSector, resolveKmemHeading } from '../lib/kmem';
+import { getKbnaLocalSector, resolveKbnaHeading } from '../lib/kbna';
 import type { KmemArrivalCrdaCheck, KmemDepartureCheck } from '../lib/kmem';
 
 interface Props {
@@ -113,8 +114,14 @@ export function RunwayPicker({
       </div>
 
       {kmemCheck?.applicable && kmemCheck.assignedRunway && (() => {
-        const heading = resolveKmemHeading(kmemCheck, current || kmemCheck.assignedRunway);
-        const lc = getKmemLocalSector(current || kmemCheck.assignedRunway) ?? kmemCheck.localSector;
+        const isKbna = kmemCheck.airportIcao === 'KBNA';
+        const kbnaResolved = isKbna ? resolveKbnaHeading(kmemCheck, current || kmemCheck.assignedRunway) : null;
+        const heading = isKbna ? kbnaResolved?.heading ?? null : resolveKmemHeading(kmemCheck, current || kmemCheck.assignedRunway);
+        const rnavFix = isKbna ? kbnaResolved?.rnavInitialFix ?? null : null;
+        const lc =
+          (isKbna
+            ? getKbnaLocalSector(current || kmemCheck.assignedRunway)
+            : getKmemLocalSector(current || kmemCheck.assignedRunway)) ?? kmemCheck.localSector;
         return (
           <div className="rwy-picker__sop">
             <div className="rwy-picker__sop-row">
@@ -127,16 +134,26 @@ export function RunwayPicker({
             </div>
             <div className="rwy-picker__sop-meta">
               {heading && (
-                <span>{kmemCheck.headingMode === 'rnav' ? `RNAV (DCA ${heading})` : `HDG ${heading}`}</span>
+                <span>
+                  {isKbna
+                    ? rnavFix
+                      ? `RNAV to ${rnavFix} (DTA ${heading})`
+                      : `HDG ${heading}`
+                    : kmemCheck.headingMode === 'rnav'
+                      ? `RNAV (DCA ${heading})`
+                      : `HDG ${heading}`}
+                </span>
               )}
               <span>
                 {kmemCheck.procedureKind === 'vfr'
                   ? `PAT ${kmemCheck.patternAltitudeFt}FT`
-                  : `INIT ${kmemCheck.initialAltitudeFt}FT${kmemCheck.isTurbojet ? '' : ` · PAT ${kmemCheck.patternAltitudeFt}FT`}`}
+                  : kmemCheck.initialAltitudeLabel
+                    ? kmemCheck.initialAltitudeLabel
+                    : `INIT ${kmemCheck.initialAltitudeFt}FT${kmemCheck.isTurbojet ? '' : ` · PAT ${kmemCheck.patternAltitudeFt}FT`}`}
               </span>
               {lc && <span>{lc.id} {lc.frequency}</span>}
               {kmemCheck.eligibleRunways.length > 1 && (
-                <span>3-1-1: {kmemCheck.eligibleRunways.join('/')}</span>
+                <span>{isKbna ? 'ACTIVE' : '3-1-1'}: {kmemCheck.eligibleRunways.join('/')}</span>
               )}
             </div>
           </div>
@@ -146,8 +163,11 @@ export function RunwayPicker({
       {!kmemCheck?.applicable && kmemArrivalCrda?.applicable && (
         <div className={`rwy-picker__sop${kmemArrivalCrda.authorizedRwy27 ? '' : ' is-warn'}`}>
           <div className="rwy-picker__sop-row">
-            <span>SOUTH CRDA 27</span>
-            <strong>{kmemArrivalCrda.authorizedRwy27 ? 'RWY 27 OK (E–I)' : 'NO RWY 27 (HEAVY)'}</strong>
+            <span>{kmemArrivalCrda.headerLabel ?? 'SOUTH CRDA 27'}</span>
+            <strong>
+              {kmemArrivalCrda.statusLabel ??
+                (kmemArrivalCrda.authorizedRwy27 ? 'RWY 27 OK (E–I)' : 'NO RWY 27 (HEAVY)')}
+            </strong>
           </div>
           <div className="rwy-picker__sop-meta">
             <span>{kmemArrivalCrda.reason}</span>
@@ -197,8 +217,11 @@ export function RunwayPicker({
               kmemCheck.eligibleRunways.includes(runway),
           );
           const isCrdaRestricted = Boolean(
-            kmemArrivalCrda?.applicable && !kmemArrivalCrda.authorizedRwy27 && runway === '27',
+            kmemArrivalCrda?.applicable &&
+              ((!kmemArrivalCrda.authorizedRwy27 && runway === '27') ||
+                Boolean(kmemArrivalCrda.warnRunways?.includes(runway))),
           );
+          const airportLabel = kmemCheck?.airportIcao ?? icao;
           return (
             <button
               type="button"
@@ -219,9 +242,9 @@ export function RunwayPicker({
                 isCrdaRestricted
                   ? kmemArrivalCrda?.reason
                   : isSopPrimary
-                    ? `KMEM SOP 推荐离场跑道 (${kmemCheck?.side ?? ''} / ${kmemCheck?.flow.toUpperCase() ?? ''})`
+                    ? `${airportLabel} SOP 推荐离场跑道 (${kmemCheck?.side ?? ''} / ${kmemCheck?.flow.toUpperCase() ?? ''})`
                     : isSopEligible
-                      ? 'KMEM SOP 3-1-1.b 高流量可用跑道'
+                      ? `${airportLabel} SOP 可用离场跑道`
                       : undefined
               }
               onClick={() => {

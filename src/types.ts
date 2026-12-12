@@ -275,8 +275,8 @@ export interface Settings {
   kmemFlowMode: 'auto' | 'north' | 'south';
   /** KMEM M03 restricted SID window override: auto (0200-0600 LCL), open, or closed. */
   kmemM03Mode: 'auto' | 'open' | 'closed';
-  /** Whether KMEM-exclusive SOP flow, route checker and auto-runway features are unlocked. */
-  kmemSopUnlocked: boolean;
+  /** KBNA active flow override: auto (ATIS/METAR) or manual NORTH / SOUTH. */
+  kbnaFlowMode: 'auto' | 'north' | 'south';
   /** UI & strip typography scale percentage (85-135, default 100). */
   fontScale: number;
 }

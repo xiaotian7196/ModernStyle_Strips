@@ -18,13 +18,14 @@ import { HalfStripCard } from './HalfStripCard';
 import { SeparatorRow } from './SeparatorRow';
 
 export interface KmemBoardContext {
+  airportIcao: 'KMEM' | 'KBNA';
   flowResolution: KmemFlowResolution;
   flowMode: KmemFlowMode;
-  m03Window: KmemM03WindowStatus;
+  m03Window?: KmemM03WindowStatus | null;
   checksByPlanId: ReadonlyMap<string, KmemDepartureCheck>;
   arrivalCrdaByPlanId: ReadonlyMap<string, KmemArrivalCrdaCheck>;
   onFlowModeChange: (mode: KmemFlowMode) => void;
-  onM03ModeChange: (mode: KmemM03Mode) => void;
+  onM03ModeChange?: (mode: KmemM03Mode) => void;
   onReassignAllRunways: () => void;
   onResetAutoRunway: (itemId: string, runway: string) => void;
 }
@@ -315,15 +316,19 @@ export function BayBoard({
       </header>
 
       {kmem && (
-        <div className="kmem-bar" role="region" aria-label="KMEM SOP departure controls">
+        <div className="kmem-bar" role="region" aria-label={`${kmem.airportIcao} SOP departure controls`}>
           <div className="kmem-bar__group">
-            <span className="kmem-bar__label">KMEM SOP FLOW</span>
-            <div className="kmem-bar__seg" role="group" aria-label="KMEM active runway flow">
+            <span className="kmem-bar__label">{kmem.airportIcao} SOP FLOW</span>
+            <div className="kmem-bar__seg" role="group" aria-label={`${kmem.airportIcao} active runway flow`}>
               <button
                 type="button"
                 className={kmem.flowMode === 'auto' ? 'is-active' : ''}
                 onClick={() => kmem.onFlowModeChange('auto')}
-                title="自动根据 KMEM ATIS / METAR 风向决定北向或南向运行（静风默认 NORTH）"
+                title={
+                  kmem.airportIcao === 'KBNA'
+                    ? '自动根据 KBNA ATIS / METAR 风向决定北向或南向运行（静风默认 SOUTH）'
+                    : '自动根据 KMEM ATIS / METAR 风向决定北向或南向运行（静风默认 NORTH）'
+                }
               >
                 AUTO
               </button>
@@ -331,17 +336,25 @@ export function BayBoard({
                 type="button"
                 className={kmem.flowMode === 'north' ? 'is-active' : ''}
                 onClick={() => kmem.onFlowModeChange('north')}
-                title="SOP 4-1-4.a 北向离场: WEST→36L · EAST→36C"
+                title={
+                  kmem.airportIcao === 'KBNA'
+                    ? 'SOP 4-1-4.a 北向离场: DRW→02L · DRE→02R'
+                    : 'SOP 4-1-4.a 北向离场: WEST→36L · EAST→36C'
+                }
               >
-                NORTH (36L·36C)
+                {kmem.airportIcao === 'KBNA' ? 'NORTH (02L·02R)' : 'NORTH (36L·36C)'}
               </button>
               <button
                 type="button"
                 className={kmem.flowMode === 'south' ? 'is-active' : ''}
                 onClick={() => kmem.onFlowModeChange('south')}
-                title="SOP 4-1-4.b 南向离场: WEST→18R · EAST→18C"
+                title={
+                  kmem.airportIcao === 'KBNA'
+                    ? 'SOP 4-1-4.b 南向离场: DRW→20R · DRE→20C'
+                    : 'SOP 4-1-4.b 南向离场: WEST→18R · EAST→18C'
+                }
               >
-                SOUTH (18R·18C)
+                {kmem.airportIcao === 'KBNA' ? 'SOUTH (20R·20C)' : 'SOUTH (18R·18C)'}
               </button>
             </div>
             <span className="kmem-bar__reason">
@@ -350,32 +363,34 @@ export function BayBoard({
           </div>
 
           <div className="kmem-bar__group kmem-bar__group--right">
-            <button
-              type="button"
-              className={[
-                'kmem-bar__pill',
-                kmem.m03Window.nightSidsOpen ? 'is-open' : 'is-restricted',
-              ].join(' ')}
-              onClick={() => {
-                const next: KmemM03Mode =
-                  kmem.m03Window.mode === 'auto'
-                    ? 'open'
-                    : kmem.m03Window.mode === 'open'
-                      ? 'closed'
-                      : 'auto';
-                kmem.onM03ModeChange(next);
-              }}
-              title="SOP 2-1-3.b：夜间 0200-0600 孟菲斯当地时间开放 14 条限制离场程序无需 M03 协调。点击可切换 AUTO / M03 OPEN / M03 REQ"
-            >
-              MEM {kmem.m03Window.localTime} LCL ·{' '}
-              {kmem.m03Window.mode === 'auto'
-                ? kmem.m03Window.nightSidsOpen
-                  ? '0200-0600 OPEN'
-                  : 'M03 REQ'
-                : kmem.m03Window.mode === 'open'
-                  ? 'M03 APPROVED'
-                  : 'M03 LOCKED'}
-            </button>
+            {kmem.m03Window && kmem.onM03ModeChange && (
+              <button
+                type="button"
+                className={[
+                  'kmem-bar__pill',
+                  kmem.m03Window.nightSidsOpen ? 'is-open' : 'is-restricted',
+                ].join(' ')}
+                onClick={() => {
+                  const next: KmemM03Mode =
+                    kmem.m03Window!.mode === 'auto'
+                      ? 'open'
+                      : kmem.m03Window!.mode === 'open'
+                        ? 'closed'
+                        : 'auto';
+                  kmem.onM03ModeChange!(next);
+                }}
+                title="SOP 2-1-3.b：夜间 0200-0600 孟菲斯当地时间开放 14 条限制离场程序无需 M03 协调。点击可切换 AUTO / M03 OPEN / M03 REQ"
+              >
+                MEM {kmem.m03Window.localTime} LCL ·{' '}
+                {kmem.m03Window.mode === 'auto'
+                  ? kmem.m03Window.nightSidsOpen
+                    ? '0200-0600 OPEN'
+                    : 'M03 REQ'
+                  : kmem.m03Window.mode === 'open'
+                    ? 'M03 APPROVED'
+                    : 'M03 LOCKED'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -388,7 +403,7 @@ export function BayBoard({
                 .join(' ')}
               disabled={kmemAlertCount === 0 && !activeAlertsFilter}
               onClick={() => setAlertsOnly((current) => !current)}
-              title="筛选存在 KMEM SOP 航路离场提醒的机组"
+              title={`筛选存在 ${kmem.airportIcao} SOP 航路离场提醒的机组`}
             >
               {kmemAlertCount > 0 ? `${kmemAlertCount} RTE ALERTS` : 'ROUTES OK'}
             </button>
@@ -397,7 +412,7 @@ export function BayBoard({
               type="button"
               className="kmem-bar__action"
               onClick={kmem.onReassignAllRunways}
-              title="按当前 KMEM SOP 流向与飞行计划重新分配全部离场跑道（重置手动修改）"
+              title={`按当前 ${kmem.airportIcao} SOP 流向与飞行计划重新分配全部离场跑道（重置手动修改）`}
             >
               RE-ASSIGN RWY
             </button>
@@ -428,7 +443,7 @@ export function BayBoard({
             <h2>NO MATCHING CREW</h2>
             <p>
               {activeAlertsFilter && !needle
-                ? 'No strips currently have KMEM SOP route alerts.'
+                ? `No strips currently have ${kmem?.airportIcao ?? 'SOP'} route alerts.`
                 : `No strips in ${bay.name.toUpperCase()} match “${needle}”.`}
             </p>
             <button

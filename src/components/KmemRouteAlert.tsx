@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getKmemLocalSector, resolveKmemHeading } from '../lib/kmem';
+import { getKbnaLocalSector, resolveKbnaHeading } from '../lib/kbna';
 import type { KmemDepartureCheck } from '../lib/kmem';
 
 interface Props {
@@ -71,21 +72,45 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
 
   if (!check.applicable || !check.hasFlightPlan) return null;
 
+  const airport = check.airportIcao ?? 'KMEM';
+  const isKbna = airport === 'KBNA';
   const hasIssues = check.issues.length > 0 && Boolean(check.primaryBadge);
   const extraCount = Math.max(0, check.issues.length - 1);
   const severity = check.highestSeverity ?? 'warn';
   const effectiveRunway = activeRunway?.trim() || check.assignedRunway;
-  const resolvedHeading = resolveKmemHeading(check, effectiveRunway);
-  const localSector = getKmemLocalSector(effectiveRunway) ?? check.localSector;
+  const kbnaResolved = isKbna ? resolveKbnaHeading(check, effectiveRunway) : null;
+  const resolvedHeading = isKbna ? kbnaResolved?.heading ?? null : resolveKmemHeading(check, effectiveRunway);
+  const rnavInitialFix = isKbna ? kbnaResolved?.rnavInitialFix ?? null : null;
+  const localSector =
+    (isKbna ? getKbnaLocalSector(effectiveRunway) : getKmemLocalSector(effectiveRunway)) ??
+    check.localSector;
+
   const headingDisplay = !resolvedHeading
     ? '—'
-    : check.headingMode === 'rnav'
-      ? `RNAV (DCA ${resolvedHeading})`
-      : resolvedHeading;
+    : isKbna
+      ? rnavInitialFix
+        ? `RNAV to ${rnavInitialFix} (DTA ${resolvedHeading})`
+        : check.headingMode === 'rnav'
+          ? `DTA ${resolvedHeading}`
+          : resolvedHeading
+      : check.headingMode === 'rnav'
+        ? `RNAV (DCA ${resolvedHeading})`
+        : resolvedHeading;
+
+  const proceduralNote =
+    check.proceduralNote &&
+    (!check.proceduralNote.startsWith('345 HDG') || resolvedHeading === '345')
+      ? check.proceduralNote
+      : null;
+
+  const altSummary =
+    check.procedureKind === 'vfr'
+      ? `PAT ${check.patternAltitudeFt.toLocaleString()} FT`
+      : check.initialAltitudeLabel ?? `${check.initialAltitudeFt.toLocaleString()} FT`;
 
   const summaryTooltip = hasIssues
     ? check.issues.map((issue) => `[${issue.sopRef}] ${issue.title}: ${issue.detail}`).join('\n')
-    : `KMEM SOP OK · RWY ${check.assignedRunway ?? '—'} · ${headingDisplay} · ${check.procedureKind === 'vfr' ? `PAT ${check.patternAltitudeFt} FT` : `${check.initialAltitudeFt.toLocaleString()} FT`}`;
+    : `${airport} SOP OK · RWY ${check.assignedRunway ?? '—'} · ${headingDisplay} · ${altSummary}`;
 
   const handleCopyClearance = () => {
     if (!check.clearanceText) return;
@@ -101,8 +126,8 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
           ref={buttonRef}
           type="button"
           className={`route-alert route-alert--${severity}${open ? ' is-open' : ''}`}
-          title={`${summaryTooltip}\n\n点击查看 KMEM SOP 离场详情`}
-          aria-label={`KMEM route alert for ${callsign}: ${check.primaryBadge}`}
+          title={`${summaryTooltip}\n\n点击查看 ${airport} SOP 离场详情`}
+          aria-label={`${airport} route alert for ${callsign}: ${check.primaryBadge}`}
           aria-expanded={open}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -119,8 +144,8 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
           ref={buttonRef}
           type="button"
           className={`route-ok${open ? ' is-open' : ''}`}
-          title={`${summaryTooltip}\n\n点击查看 KMEM SOP 放行参考与话术`}
-          aria-label={`KMEM route check OK for ${callsign}`}
+          title={`${summaryTooltip}\n\n点击查看 ${airport} SOP 放行参考与话术`}
+          aria-label={`${airport} route check OK for ${callsign}`}
           aria-expanded={open}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -139,14 +164,14 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
             className={`kmem-popover${hasIssues ? '' : ' kmem-popover--ok'}`}
             style={{ left: position.left, top: position.top }}
             role="dialog"
-            aria-label={`KMEM SOP route check for ${callsign}`}
+            aria-label={`${airport} SOP route check for ${callsign}`}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
           >
             <header className="kmem-popover__head">
               <div>
                 <span className="kmem-popover__eyebrow">
-                  {hasIssues ? 'KMEM SOP ROUTE CHECK' : 'KMEM SOP CLEARANCE · OK'}
+                  {hasIssues ? `${airport} SOP ROUTE CHECK` : `${airport} SOP CLEARANCE · OK`}
                 </span>
                 <strong>{callsign}</strong>
               </div>
@@ -183,7 +208,7 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
             {check.clearanceText && (
               <div className="kmem-popover__clearance">
                 <div className="kmem-popover__clearance-head">
-                  <span>CLEARANCE / PDC REF (2-1-4 vTDLS)</span>
+                  <span>CLEARANCE / PDC REF ({check.pdcRef ?? '2-1-4 vTDLS'})</span>
                   <button type="button" onClick={handleCopyClearance}>
                     {copied ? 'COPIED' : 'COPY'}
                   </button>
@@ -204,16 +229,29 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
                 </dd>
               </div>
               <div>
-                <dt>FLOW / GATE</dt>
+                <dt>{isKbna ? 'FLOW / TRACON' : 'FLOW / GATE'}</dt>
                 <dd>
-                  {check.flow.toUpperCase()}
-                  {check.side ? ` · ${check.side}` : ''}
-                  {check.gateGroup ? ` (${check.gateGroup})` : ''}
+                  {isKbna ? (
+                    <>
+                      {check.flow.toUpperCase()}
+                      {check.gateGroup ? ` · ${check.gateGroup}` : check.side ? ` · ${check.side}` : ''}
+                      {check.departureRadar && <small> ({check.departureRadar})</small>}
+                    </>
+                  ) : (
+                    <>
+                      {check.flow.toUpperCase()}
+                      {check.side ? ` · ${check.side}` : ''}
+                      {check.gateGroup ? ` (${check.gateGroup})` : ''}
+                    </>
+                  )}
                 </dd>
               </div>
               <div>
-                <dt>INIT HDG</dt>
-                <dd>{headingDisplay}</dd>
+                <dt>{isKbna ? 'RNAV / DTA HDG' : 'INIT HDG'}</dt>
+                <dd>
+                  {headingDisplay}
+                  {proceduralNote && <small> · {proceduralNote}</small>}
+                </dd>
               </div>
               <div>
                 <dt>{check.procedureKind === 'vfr' ? 'VFR / PATTERN' : 'INIT ALT'}</dt>
@@ -221,7 +259,12 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
                   {check.procedureKind === 'vfr' ? (
                     <>
                       PAT {check.patternAltitudeFt.toLocaleString()} FT{' '}
-                      <small>({check.isTurbojet ? 'JET' : 'PROP'} · LC SFC–2000)</small>
+                      <small>({check.isTurbojet ? 'JET' : 'PROP'} · {check.airspaceNote ?? 'LC SFC–2000'})</small>
+                    </>
+                  ) : check.initialAltitudeLabel ? (
+                    <>
+                      {check.initialAltitudeLabel}{' '}
+                      <small>({check.isTurbojet ? 'JET' : `PROP · PAT ${check.patternAltitudeFt.toLocaleString()}`})</small>
                     </>
                   ) : (
                     <>

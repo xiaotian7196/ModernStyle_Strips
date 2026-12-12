@@ -30,6 +30,9 @@ export interface KmemArrivalCrdaCheck {
   flow: KmemFlow;
   authorizedRwy27: boolean;
   reason: string;
+  headerLabel?: string;
+  statusLabel?: string;
+  warnRunways?: readonly string[];
 }
 
 export interface KmemRouteIssue {
@@ -45,7 +48,7 @@ export interface KmemFlowResolution {
   source: 'manual' | 'atis' | 'metar' | 'calm-default';
   reason: string;
   departingRunways: readonly [string, string];
-  arrivingRunways: readonly [string, string];
+  arrivingRunways: readonly string[];
 }
 
 export interface KmemM03WindowStatus {
@@ -56,10 +59,11 @@ export interface KmemM03WindowStatus {
 }
 
 export interface KmemDepartureCheck {
+  airportIcao?: 'KMEM' | 'KBNA';
   applicable: boolean;
   hasFlightPlan: boolean;
   flow: KmemFlow;
-  procedureKind: 'rnav-sid' | 'elvis' | 'no-sid' | 'vfr' | 'local' | 'no-fp';
+  procedureKind: 'rnav-sid' | 'elvis' | 'nashv' | 'no-sid' | 'vfr' | 'local' | 'no-fp';
   filedProcedure: string | null;
   currentProcedure: string | null;
   transition: string | null;
@@ -70,10 +74,16 @@ export interface KmemDepartureCheck {
   assignedRunway: string | null;
   eligibleRunways: readonly string[];
   localSector: KmemLocalSector | null;
+  departureRadar?: string | null;
   initialHeading: string | null;
   headingMode: KmemHeadingMode | null;
+  rnavInitialFix?: string | null;
   initialAltitudeFt: number;
+  initialAltitudeLabel?: string | null;
   patternAltitudeFt: number;
+  airspaceNote?: string;
+  pdcRef?: string;
+  proceduralNote?: string | null;
   clearanceText: string | null;
   issues: KmemRouteIssue[];
   highestSeverity: KmemIssueSeverity | null;
@@ -755,7 +765,7 @@ export const resolveKmemFlow = (
   return make('north', 'calm-default', 'CALM DEFAULT → NORTH');
 };
 
-const initialBearingDeg = (fromLat: number, fromLon: number, toLat: number, toLon: number): number => {
+export const initialBearingDeg = (fromLat: number, fromLon: number, toLat: number, toLon: number): number => {
   const rad = Math.PI / 180;
   const lat1 = fromLat * rad;
   const lat2 = toLat * rad;
@@ -765,7 +775,7 @@ const initialBearingDeg = (fromLat: number, fromLon: number, toLat: number, toLo
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 };
 
-const angularDiffDeg = (a: number, b: number): number => {
+export const angularDiffDeg = (a: number, b: number): number => {
   const diff = Math.abs(a - b) % 360;
   return diff > 180 ? 360 - diff : diff;
 };
@@ -798,7 +808,7 @@ export const parseAltitudeFeet = (raw: string | undefined | null): number | null
   return null;
 };
 
-const isTurbojetAircraft = (
+export const isTurbojetAircraft = (
   aircraftType: string,
   filing: VatsimFlightPlanData | null,
   filedAltFt: number | null,
@@ -830,7 +840,7 @@ const isTurbojetAircraft = (
   return true;
 };
 
-const hasExplicitNonRnavEquipment = (filing: VatsimFlightPlanData | null): boolean => {
+export const hasExplicitNonRnavEquipment = (filing: VatsimFlightPlanData | null): boolean => {
   if (!filing) return false;
   const faa = filing.aircraft_faa.trim().toUpperCase();
   if (faa) {
@@ -848,7 +858,10 @@ const hasExplicitNonRnavEquipment = (filing: VatsimFlightPlanData | null): boole
   return false;
 };
 
-const tokenizeRoute = (rawRoute: string): string[] => {
+export const tokenizeRoute = (
+  rawRoute: string,
+  stripAirportTokens: readonly string[] = ['KMEM', 'MEM'],
+): string[] => {
   const out: string[] = [];
   const rawTokens = rawRoute
     .toUpperCase()
@@ -874,7 +887,12 @@ const tokenizeRoute = (rawRoute: string): string[] => {
   let start = 0;
   while (start < out.length) {
     const token = out[start];
-    if (token === 'KMEM' || token === 'MEM' || token === 'DCT' || token === 'DIRECT' || token === 'SID') {
+    if (
+      (token && stripAirportTokens.includes(token)) ||
+      token === 'DCT' ||
+      token === 'DIRECT' ||
+      token === 'SID'
+    ) {
       start += 1;
       continue;
     }
@@ -961,8 +979,97 @@ export const analyzeKmemArrivalCrda = (
   };
 };
 
-const formatAltShort = (feet: number): string =>
+export const formatAltShort = (feet: number): string =>
   feet >= 18_000 && feet % 1000 === 0 ? `FL${feet / 100}` : feet.toLocaleString();
+
+/** Shared FAA 7110.65 / 14 CFR 91.179 & 91.159 cruising altitude & hemispherical odd/even checker. */
+export const collectCruisingAltitudeIssues = (params: {
+  filedAltFt: number | null;
+  isVfr: boolean;
+  isLocalIfr: boolean;
+  destIcao: string;
+  destBearing: number | null;
+  destDistNm: number | null;
+  magVarWestDeg: number;
+  vfrMinAglRefFt?: number;
+  addIssue: (issue: KmemRouteIssue) => void;
+}): void => {
+  const { filedAltFt, isVfr, isLocalIfr, destIcao, destBearing, destDistNm, magVarWestDeg, addIssue } = params;
+  if (filedAltFt === null) return;
+  const magCourse = destBearing !== null ? (destBearing + magVarWestDeg) % 360 : null;
+  // Leave an ±8° deadband around 000°/180° magnetic to avoid false alarms on near-due-N/S routes.
+  const hasClearHemisphere =
+    magCourse !== null &&
+    (destDistNm === null || destDistNm > 35) &&
+    !(magCourse < 8 || magCourse > 352 || Math.abs(magCourse - 180) < 8);
+  const eastbound = magCourse !== null && magCourse < 180;
+
+  if (isVfr) {
+    if (filedAltFt >= 18_000) {
+      addIssue({
+        code: 'VFR FL180+',
+        severity: 'error',
+        title: `VFR 禁止申请 A 类空域高度 (${formatAltShort(filedAltFt)})`,
+        detail: `18,000 ft MSL 及以上为 A 类空域，仅允许 IFR 飞行；请修正为合适的 VFR 高度。`,
+        sopRef: 'SOP 4-1-2.a / 91.135',
+      });
+    } else if (filedAltFt > (params.vfrMinAglRefFt ?? 3500)) {
+      const endsIn500 = filedAltFt % 1000 === 500;
+      const thousands = Math.floor(filedAltFt / 1000);
+      const dirOk = !hasClearHemisphere || (eastbound ? thousands % 2 === 1 : thousands % 2 === 0);
+      if (!endsIn500 || !dirOk) {
+        addIssue({
+          code: 'VFR ALT',
+          severity: 'warn',
+          title: `VFR 巡航高度不符合半球规则 (${filedAltFt.toLocaleString()} ft)`,
+          detail: hasClearHemisphere
+            ? `目的地 ${destIcao} 磁航迹约 ${String(Math.round(magCourse!)).padStart(3, '0')}°（${eastbound ? '东行 000°–179° 应选奇数+500 ft' : '西行 180°–359° 应选偶数+500 ft'}），3,000 ft AGL 以上 VFR 高度建议修正。`
+            : `3,000 ft AGL 以上 VFR 巡航高度应为整千英尺 + 500 ft（东行奇数+500，西行偶数+500）。`,
+          sopRef: 'SOP 4-1-2.a / 91.159',
+        });
+      }
+    }
+  } else if (!isLocalIfr) {
+    if (filedAltFt % 1000 !== 0) {
+      addIssue({
+        code: 'IFR ALT',
+        severity: 'error',
+        title: `IFR 巡航高度非整千英尺 (${filedAltFt.toLocaleString()} ft)`,
+        detail: `IFR 飞行计划申报了 ${filedAltFt.toLocaleString()} ft（含 500 ft 尾数），请修正为合规的整千英尺 IFR 高度。`,
+        sopRef: '7110.65 / 91.179',
+      });
+    } else if (filedAltFt > 41_000 && (filedAltFt - 41_000) % 2000 !== 0) {
+      addIssue({
+        code: 'RVSM ALT',
+        severity: 'error',
+        title: `FL410 以上无效高度层 (${formatAltShort(filedAltFt)})`,
+        detail: `RVSM 上限为 FL410，以上按 2,000 ft 间隔使用 FL430（西）/ FL450（东）/ FL470（西）/ FL490（东）。`,
+        sopRef: '7110.65 / 91.179',
+      });
+    } else if (hasClearHemisphere) {
+      const thousands = filedAltFt / 1000;
+      const valid =
+        filedAltFt <= 41_000
+          ? eastbound
+            ? thousands % 2 === 1
+            : thousands % 2 === 0
+          : eastbound
+            ? (thousands - 41) % 4 === 0
+            : (thousands - 43) % 4 === 0;
+      if (!valid) {
+        const lowerSug = filedAltFt <= 41_000 ? filedAltFt - 1000 : filedAltFt - 2000;
+        const upperSug = filedAltFt <= 41_000 ? filedAltFt + 1000 : filedAltFt + 2000;
+        addIssue({
+          code: 'ODD/EVEN',
+          severity: 'warn',
+          title: `巡航高度与航向奇偶层不符 (${formatAltShort(filedAltFt)})`,
+          detail: `目的地 ${destIcao} 磁航迹约 ${String(Math.round(magCourse!)).padStart(3, '0')}°（${eastbound ? '东行 000°–179° 应选奇数层' : '西行 180°–359° 应选偶数层'}），建议改批 ${formatAltShort(lowerSug)} 或 ${formatAltShort(upperSug)}。`,
+          sopRef: '7110.65 / 91.179',
+        });
+      }
+    }
+  }
+};
 
 /**
  * SOP 3-1-1.b + 4-1-4 + 4-1-5 runway selection.
@@ -1482,81 +1589,17 @@ export const analyzeKmemDeparture = (
   }
 
   // 7. FAA 7110.65 / 14 CFR 91.179 & 91.159 / SOP 4-1-2 Cruising Altitude & Hemispherical Rule
-  if (filedAltFt !== null) {
-    const magCourse = destBearing !== null ? (destBearing + KMEM_MAG_VAR_WEST) % 360 : null;
-    // Leave an ±8° deadband around 000°/180° magnetic to avoid false alarms on near-due-N/S routes.
-    const hasClearHemisphere =
-      magCourse !== null &&
-      (destDistNm === null || destDistNm > 35) &&
-      !(magCourse < 8 || magCourse > 352 || Math.abs(magCourse - 180) < 8);
-    const eastbound = magCourse !== null && magCourse < 180;
-
-    if (isVfr) {
-      if (filedAltFt >= 18_000) {
-        addIssue({
-          code: 'VFR FL180+',
-          severity: 'error',
-          title: `VFR 禁止申请 A 类空域高度 (${formatAltShort(filedAltFt)})`,
-          detail: `18,000 ft MSL 及以上为 A 类空域，仅允许 IFR 飞行；请修正为合适的 VFR 高度。`,
-          sopRef: 'SOP 4-1-2.a / 91.135',
-        });
-      } else if (filedAltFt > 3500) {
-        const endsIn500 = filedAltFt % 1000 === 500;
-        const thousands = Math.floor(filedAltFt / 1000);
-        const dirOk = !hasClearHemisphere || (eastbound ? thousands % 2 === 1 : thousands % 2 === 0);
-        if (!endsIn500 || !dirOk) {
-          addIssue({
-            code: 'VFR ALT',
-            severity: 'warn',
-            title: `VFR 巡航高度不符合半球规则 (${filedAltFt.toLocaleString()} ft)`,
-            detail: hasClearHemisphere
-              ? `目的地 ${destIcao} 磁航迹约 ${String(Math.round(magCourse!)).padStart(3, '0')}°（${eastbound ? '东行 000°–179° 应选奇数+500 ft' : '西行 180°–359° 应选偶数+500 ft'}），3,000 ft AGL 以上 VFR 高度建议修正。`
-              : `3,000 ft AGL 以上 VFR 巡航高度应为整千英尺 + 500 ft（东行奇数+500，西行偶数+500）。`,
-            sopRef: 'SOP 4-1-2.a / 91.159',
-          });
-        }
-      }
-    } else if (!isLocalIfr) {
-      if (filedAltFt % 1000 !== 0) {
-        addIssue({
-          code: 'IFR ALT',
-          severity: 'error',
-          title: `IFR 巡航高度非整千英尺 (${filedAltFt.toLocaleString()} ft)`,
-          detail: `IFR 飞行计划申报了 ${filedAltFt.toLocaleString()} ft（含 500 ft 尾数），请修正为合规的整千英尺 IFR 高度。`,
-          sopRef: '7110.65 / 91.179',
-        });
-      } else if (filedAltFt > 41_000 && (filedAltFt - 41_000) % 2000 !== 0) {
-        addIssue({
-          code: 'RVSM ALT',
-          severity: 'error',
-          title: `FL410 以上无效高度层 (${formatAltShort(filedAltFt)})`,
-          detail: `RVSM 上限为 FL410，以上按 2,000 ft 间隔使用 FL430（西）/ FL450（东）/ FL470（西）/ FL490（东）。`,
-          sopRef: '7110.65 / 91.179',
-        });
-      } else if (hasClearHemisphere) {
-        const thousands = filedAltFt / 1000;
-        const valid =
-          filedAltFt <= 41_000
-            ? eastbound
-              ? thousands % 2 === 1
-              : thousands % 2 === 0
-            : eastbound
-              ? (thousands - 41) % 4 === 0
-              : (thousands - 43) % 4 === 0;
-        if (!valid) {
-          const lowerSug = filedAltFt <= 41_000 ? filedAltFt - 1000 : filedAltFt - 2000;
-          const upperSug = filedAltFt <= 41_000 ? filedAltFt + 1000 : filedAltFt + 2000;
-          addIssue({
-            code: 'ODD/EVEN',
-            severity: 'warn',
-            title: `巡航高度与航向奇偶层不符 (${formatAltShort(filedAltFt)})`,
-            detail: `目的地 ${destIcao} 磁航迹约 ${String(Math.round(magCourse!)).padStart(3, '0')}°（${eastbound ? '东行 000°–179° 应选奇数层' : '西行 180°–359° 应选偶数层'}），建议改批 ${formatAltShort(lowerSug)} 或 ${formatAltShort(upperSug)}。`,
-            sopRef: '7110.65 / 91.179',
-          });
-        }
-      }
-    }
-  }
+  collectCruisingAltitudeIssues({
+    filedAltFt,
+    isVfr,
+    isLocalIfr,
+    destIcao,
+    destBearing,
+    destDistNm,
+    magVarWestDeg: KMEM_MAG_VAR_WEST,
+    vfrMinAglRefFt: 3500,
+    addIssue,
+  });
 
   // 8. Determine Sector, Side, Assigned Departure Runway & Initial Heading
   let sector: KmemSector | null = matchedSpec?.sector ?? null;
@@ -1678,6 +1721,7 @@ export const analyzeKmemDeparture = (
   const primaryBadge: string | null = issues[0]?.code ?? null;
 
   return {
+    airportIcao: KMEM_ICAO,
     applicable: true,
     hasFlightPlan: true,
     flow,
@@ -1696,6 +1740,8 @@ export const analyzeKmemDeparture = (
     headingMode,
     initialAltitudeFt: effectiveInitialAlt,
     patternAltitudeFt,
+    airspaceNote: 'LC SFC–2000',
+    pdcRef: '2-1-4 vTDLS',
     clearanceText,
     issues,
     highestSeverity,
@@ -1703,7 +1749,7 @@ export const analyzeKmemDeparture = (
   };
 };
 
-/** Checks whether a controller-assigned runway in Box 12 matches KMEM SOP for this departure. */
+/** Checks whether a controller-assigned runway in Box 12 matches KMEM/KBNA SOP for this departure. */
 export const isRunwayCompliantWithKmem = (
   runway: string,
   check: KmemDepartureCheck | undefined,
@@ -1711,5 +1757,8 @@ export const isRunwayCompliantWithKmem = (
   if (!check || !check.applicable || !check.eligibleRunways.length) return true;
   const clean = runway.trim().toUpperCase().split('/')[0] ?? '';
   if (!clean) return true;
+  if (check.airportIcao === 'KBNA' && (clean === '2L' || clean === '2C' || clean === '2R')) {
+    return check.eligibleRunways.includes(`0${clean}`);
+  }
   return check.eligibleRunways.includes(clean);
 };

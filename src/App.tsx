@@ -21,6 +21,12 @@ import {
   resolveKmemFlow,
 } from './lib/kmem';
 import type { KmemArrivalCrdaCheck, KmemDepartureCheck } from './lib/kmem';
+import {
+  KBNA_ICAO,
+  analyzeKbnaArrival,
+  analyzeKbnaDeparture,
+  resolveKbnaFlow,
+} from './lib/kbna';
 import { createVatsimFacility } from './data/facilities';
 import { useClock } from './hooks/useClock';
 import { useVatsimAirportInfo, useVatsimMetar, useVatsimNetwork } from './hooks/useVatsimNetwork';
@@ -100,77 +106,76 @@ export default function App() {
         : [],
     [network.data, selectedAirport, airportIndex, airportInfo.info?.altitude_ft],
   );
-  const isKmem = state.facilityId === KMEM_ICAO && state.settings.kmemSopUnlocked;
+  const isKmem = state.facilityId === KMEM_ICAO;
+  const isKbna = state.facilityId === KBNA_ICAO;
+  const sopAirportIcao: 'KMEM' | 'KBNA' | null = isKmem ? KMEM_ICAO : isKbna ? KBNA_ICAO : null;
   const clockMinuteKey = clock.utc.slice(0, 5);
-  const kmemFlowResolution = useMemo(
+  const sopFlowResolution = useMemo(
     () =>
       isKmem
         ? resolveKmemFlow(state.settings.kmemFlowMode, metar.raw, network.data?.atis)
-        : null,
-    [isKmem, state.settings.kmemFlowMode, metar.raw, network.data?.atis],
+        : isKbna
+          ? resolveKbnaFlow(state.settings.kbnaFlowMode, metar.raw, network.data?.atis)
+          : null,
+    [isKmem, isKbna, state.settings.kmemFlowMode, state.settings.kbnaFlowMode, metar.raw, network.data?.atis],
   );
   const kmemM03Window = useMemo(
     () => (isKmem ? getKmemM03Window(state.settings.kmemM03Mode) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isKmem, state.settings.kmemM03Mode, clockMinuteKey],
   );
-  const kmemAutoRunways = useMemo<Record<string, string> | undefined>(() => {
-    if (!isKmem || !kmemFlowResolution || !kmemM03Window || !selectedAirport) return undefined;
+  const sopAutoRunways = useMemo<Record<string, string> | undefined>(() => {
+    if (!sopAirportIcao || !sopFlowResolution || !selectedAirport) return undefined;
+    if (isKmem && !kmemM03Window) return undefined;
     const map: Record<string, string> = {};
     for (const surface of surfaceAircraft) {
       const plan = adaptVatsimAircraft(surface, selectedAirport, airportInfo.info?.altitude_ft ?? null);
-      const check = analyzeKmemDeparture(
-        inputFromPlan(plan),
-        kmemFlowResolution.flow,
-        kmemM03Window,
-        airportIndex.byId,
-      );
+      const check = isKmem
+        ? analyzeKmemDeparture(inputFromPlan(plan), sopFlowResolution.flow, kmemM03Window!, airportIndex.byId)
+        : analyzeKbnaDeparture(inputFromPlan(plan), sopFlowResolution.flow, airportIndex.byId);
       if (check.applicable && check.assignedRunway) {
         map[plan.id] = check.assignedRunway;
       }
     }
     return map;
   }, [
+    sopAirportIcao,
     isKmem,
-    kmemFlowResolution,
+    sopFlowResolution,
     kmemM03Window,
     selectedAirport,
     surfaceAircraft,
     airportInfo.info?.altitude_ft,
     airportIndex.byId,
   ]);
-  const kmemChecksByPlanId = useMemo<ReadonlyMap<string, KmemDepartureCheck> | undefined>(() => {
-    if (!isKmem || !kmemFlowResolution || !kmemM03Window) return undefined;
+  const sopChecksByPlanId = useMemo<ReadonlyMap<string, KmemDepartureCheck> | undefined>(() => {
+    if (!sopAirportIcao || !sopFlowResolution) return undefined;
+    if (isKmem && !kmemM03Window) return undefined;
     const map = new Map<string, KmemDepartureCheck>();
     for (const plan of state.flightPlans) {
-      const check = analyzeKmemDeparture(
-        inputFromPlan(plan),
-        kmemFlowResolution.flow,
-        kmemM03Window,
-        airportIndex.byId,
-      );
+      const check = isKmem
+        ? analyzeKmemDeparture(inputFromPlan(plan), sopFlowResolution.flow, kmemM03Window!, airportIndex.byId)
+        : analyzeKbnaDeparture(inputFromPlan(plan), sopFlowResolution.flow, airportIndex.byId);
       if (check.applicable) map.set(plan.id, check);
     }
     return map;
-  }, [isKmem, kmemFlowResolution, kmemM03Window, state.flightPlans, airportIndex.byId]);
-  const kmemArrivalCrdaByPlanId = useMemo<ReadonlyMap<string, KmemArrivalCrdaCheck> | undefined>(() => {
-    if (!isKmem || !kmemFlowResolution) return undefined;
+  }, [sopAirportIcao, isKmem, sopFlowResolution, kmemM03Window, state.flightPlans, airportIndex.byId]);
+  const sopArrivalInfoByPlanId = useMemo<ReadonlyMap<string, KmemArrivalCrdaCheck> | undefined>(() => {
+    if (!sopAirportIcao || !sopFlowResolution) return undefined;
     const map = new Map<string, KmemArrivalCrdaCheck>();
     for (const plan of state.flightPlans) {
       if (plan.kind !== 'arrival') continue;
-      const crda = analyzeKmemArrivalCrda(
-        plan.aircraftType,
-        plan.vatsim?.flight_plan ?? null,
-        kmemFlowResolution.flow,
-      );
-      if (crda.applicable) map.set(plan.id, crda);
+      const info = isKmem
+        ? analyzeKmemArrivalCrda(plan.aircraftType, plan.vatsim?.flight_plan ?? null, sopFlowResolution.flow)
+        : analyzeKbnaArrival(sopFlowResolution.flow);
+      if (info.applicable) map.set(plan.id, info);
     }
     return map;
-  }, [isKmem, kmemFlowResolution, state.flightPlans]);
+  }, [sopAirportIcao, isKmem, sopFlowResolution, state.flightPlans]);
 
   const vatsimSyncKey =
     network.data && selectedAirport
-      ? `${selectedAirport.icao}:${network.data.general.update_timestamp}:${airportInfo.info?.altitude_ft ?? 'unknown'}:${isKmem ? kmemFlowResolution?.flow ?? 'north' : ''}:${surfaceAircraft
+      ? `${selectedAirport.icao}:${network.data.general.update_timestamp}:${airportInfo.info?.altitude_ft ?? 'unknown'}:${sopAirportIcao ? sopFlowResolution?.flow ?? '' : ''}:${surfaceAircraft
           .map(({ pilot }) => `${pilot.cid}-${pilot.callsign}-${pilot.flight_plan?.route ?? ''}`)
           .join(',')}`
       : null;
@@ -279,7 +284,7 @@ export default function App() {
       aircraft: surfaceAircraft,
       allPilots: network.data.pilots,
       syncKey: vatsimSyncKey,
-      autoRunways: kmemAutoRunways,
+      autoRunways: sopAutoRunways,
     });
   }, [
     vatsimSyncKey,
@@ -288,7 +293,7 @@ export default function App() {
     airportInfo.info?.altitude_ft,
     surfaceAircraft,
     state.facilities,
-    kmemAutoRunways,
+    sopAutoRunways,
   ]);
 
   useEffect(() => {
@@ -777,34 +782,41 @@ export default function App() {
   });
 
   const kmemBoardContext = useMemo<KmemBoardContext | undefined>(() => {
-    if (!isKmem || !kmemFlowResolution || !kmemM03Window || !kmemChecksByPlanId || !kmemArrivalCrdaByPlanId) return undefined;
+    if (!sopAirportIcao || !sopFlowResolution || !sopChecksByPlanId || !sopArrivalInfoByPlanId) return undefined;
+    if (isKmem && !kmemM03Window) return undefined;
     return {
-      flowResolution: kmemFlowResolution,
-      flowMode: state.settings.kmemFlowMode,
-      m03Window: kmemM03Window,
-      checksByPlanId: kmemChecksByPlanId,
-      arrivalCrdaByPlanId: kmemArrivalCrdaByPlanId,
+      airportIcao: sopAirportIcao,
+      flowResolution: sopFlowResolution,
+      flowMode: isKmem ? state.settings.kmemFlowMode : state.settings.kbnaFlowMode,
+      m03Window: isKmem ? kmemM03Window : null,
+      checksByPlanId: sopChecksByPlanId,
+      arrivalCrdaByPlanId: sopArrivalInfoByPlanId,
       onFlowModeChange: (mode) => {
-        dispatch({ type: 'SET_SETTINGS', patch: { kmemFlowMode: mode } });
+        dispatch({
+          type: 'SET_SETTINGS',
+          patch: isKmem ? { kmemFlowMode: mode } : { kbnaFlowMode: mode },
+        });
         sound('click');
-        notify(`KMEM FLOW / ${mode.toUpperCase()}`);
+        notify(`${sopAirportIcao} FLOW / ${mode.toUpperCase()}`);
       },
-      onM03ModeChange: (mode) => {
-        dispatch({ type: 'SET_SETTINGS', patch: { kmemM03Mode: mode } });
-        sound('click');
-        notify(
-          mode === 'open'
-            ? 'KMEM M03 / APPROVED (NIGHT SIDS OPEN)'
-            : mode === 'closed'
-              ? 'KMEM M03 / RESTRICTED'
-              : 'KMEM M03 / AUTO (0200-0600 LCL)',
-        );
-      },
+      onM03ModeChange: isKmem
+        ? (mode) => {
+            dispatch({ type: 'SET_SETTINGS', patch: { kmemM03Mode: mode } });
+            sound('click');
+            notify(
+              mode === 'open'
+                ? 'KMEM M03 / APPROVED (NIGHT SIDS OPEN)'
+                : mode === 'closed'
+                  ? 'KMEM M03 / RESTRICTED'
+                  : 'KMEM M03 / AUTO (0200-0600 LCL)',
+            );
+          }
+        : undefined,
       onReassignAllRunways: () => {
-        if (!kmemAutoRunways) return;
-        dispatch({ type: 'APPLY_AUTO_RUNWAYS', autoRunways: kmemAutoRunways, overrideManual: true });
+        if (!sopAutoRunways) return;
+        dispatch({ type: 'APPLY_AUTO_RUNWAYS', autoRunways: sopAutoRunways, overrideManual: true });
         sound('click');
-        notify(`KMEM RUNWAYS ASSIGNED (${kmemFlowResolution.flow.toUpperCase()})`);
+        notify(`${sopAirportIcao} RUNWAYS ASSIGNED (${sopFlowResolution.flow.toUpperCase()})`);
       },
       onResetAutoRunway: (itemId, runway) => {
         dispatch({ type: 'SET_ANNOTATION', itemId, key: '12', value: runway, runwayManual: false });
@@ -813,13 +825,15 @@ export default function App() {
       },
     };
   }, [
+    sopAirportIcao,
     isKmem,
-    kmemFlowResolution,
+    sopFlowResolution,
     kmemM03Window,
-    kmemChecksByPlanId,
-    kmemArrivalCrdaByPlanId,
-    kmemAutoRunways,
+    sopChecksByPlanId,
+    sopArrivalInfoByPlanId,
+    sopAutoRunways,
     state.settings.kmemFlowMode,
+    state.settings.kbnaFlowMode,
     sound,
     notify,
   ]);
@@ -948,8 +962,8 @@ export default function App() {
           <FlightDataPanel
             facility={displayFacility ?? facility}
             plans={state.flightPlans}
-            kmemChecks={kmemChecksByPlanId}
-            kmemArrivalCrda={kmemArrivalCrdaByPlanId}
+            kmemChecks={sopChecksByPlanId}
+            kmemArrivalCrda={sopArrivalInfoByPlanId}
             status={network.status}
             updatedAt={network.data?.general.update_timestamp ?? null}
             connectedClients={network.data?.general.connected_clients ?? 0}
@@ -1077,12 +1091,6 @@ export default function App() {
           rackCount={currentBay.racks.length}
           onSettings={(patch) => {
             dispatch({ type: 'SET_SETTINGS', patch });
-            if (patch.kmemSopUnlocked === false) {
-              dispatch({ type: 'APPLY_AUTO_RUNWAYS', autoRunways: {}, overrideManual: false });
-              notify('KMEM SOP LOCKED');
-            } else if (patch.kmemSopUnlocked === true) {
-              notify('KMEM SOP UNLOCKED');
-            }
             sound('click');
           }}
           onClose={() => setSettingsOpen(false)}

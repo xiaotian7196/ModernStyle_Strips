@@ -49,16 +49,17 @@ function AnnotationBox({
   const inputRef = useRef<HTMLInputElement>(null);
   const skipBlurRef = useRef(false);
   const isRunwayBox = label === '12' && Boolean(runways?.length);
-  const crdaRwy27Violation = Boolean(
+  const cleanRunway = value.trim().toUpperCase().split('/')[0] ?? '';
+  const arrivalRwyWarn = Boolean(
     isRunwayBox &&
       kmemArrivalCrda?.applicable &&
-      !kmemArrivalCrda.authorizedRwy27 &&
-      value.trim().toUpperCase().split('/')[0] === '27',
+      ((!kmemArrivalCrda.authorizedRwy27 && cleanRunway === '27') ||
+        Boolean(kmemArrivalCrda.warnRunways?.includes(cleanRunway))),
   );
   const runwayMismatch =
     isRunwayBox &&
     Boolean(value) &&
-    (!isRunwayCompliantWithKmem(value, kmemCheck) || crdaRwy27Violation);
+    (!isRunwayCompliantWithKmem(value, kmemCheck) || arrivalRwyWarn);
   const runwayIsAuto = isRunwayBox && Boolean(value) && Boolean(kmemCheck?.applicable && kmemCheck.assignedRunway) && !runwayManual;
 
   useEffect(() => {
@@ -89,12 +90,12 @@ function AnnotationBox({
       data-anno={label}
       title={
         isRunwayBox
-          ? crdaRwy27Violation
-            ? `Box 12 · RWY 27 (${kmemArrivalCrda?.reason ?? 'CRDA 限制'})`
+          ? arrivalRwyWarn
+            ? `Box 12 · RWY ${cleanRunway} (${kmemArrivalCrda?.reason ?? 'SOP 限制/协调'})`
             : runwayMismatch && kmemCheck?.assignedRunway
-              ? `Box 12 · DEP RWY ${value} (与 KMEM SOP ${kmemCheck.flow.toUpperCase()} 流向推荐 ${kmemCheck.assignedRunway} / ${kmemCheck.eligibleRunways.join('/')} 不符，点击修改)`
+              ? `Box 12 · DEP RWY ${value} (与 ${kmemCheck.airportIcao ?? 'SOP'} ${kmemCheck.flow.toUpperCase()} 流向推荐 ${kmemCheck.assignedRunway} / ${kmemCheck.eligibleRunways.join('/')} 不符，点击修改)`
               : value
-                ? `Box 12 · DEP RWY ${value}${runwayIsAuto ? ` (KMEM SOP 自动分配 · ${kmemCheck?.side ?? ''}${kmemCheck?.gateGroup ? `/${kmemCheck.gateGroup}` : ''})` : ''} (Click to change)`
+                ? `Box 12 · DEP RWY ${value}${runwayIsAuto ? ` (${kmemCheck?.airportIcao ?? 'SOP'} 自动分配 · ${kmemCheck?.side ?? ''}${kmemCheck?.gateGroup ? `/${kmemCheck.gateGroup}` : ''})` : ''} (Click to change)`
                 : `Box 12 · Select DEP RWY (${airportIcao || ''})`
           : value
             ? `${label}: ${value}`
