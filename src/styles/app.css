@@ -4098,6 +4098,10 @@ body.is-dragging {
   border-top: 1px solid var(--line);
 }
 
+.kmem-popover__sop-wide {
+  grid-column: 1 / -1;
+}
+
 .kmem-popover__sop dt {
   font-family: var(--mono);
   font-size: calc(7px * var(--font-scale));

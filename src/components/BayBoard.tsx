@@ -38,7 +38,7 @@ const FLOW_BUTTONS: Record<
   KMEM: [
     { mode: 'auto', label: 'AUTO', title: '自动根据 KMEM ATIS / METAR 风向决定北向或南向运行（静风默认 NORTH）' },
     { mode: 'north', label: 'NORTH (36L·36C)', title: 'SOP 4-1-4.a 北向离场: WEST→36L · EAST→36C' },
-    { mode: 'south', label: 'SOUTH (18R·18C)', title: 'SOP 4-1-4.b 南向离场: WEST→18R · EAST→18C' },
+    { mode: 'south', label: 'SOUTH (18R·18C)', title: 'SOP 4-1-4.b + MEM Dep Ref 南向离场: WEST→18R · EAST/OLEMS→18C' },
   ],
   KBNA: [
     { mode: 'auto', label: 'AUTO', title: '自动根据 KBNA ATIS / METAR 风向决定北向或南向运行（静风默认 SOUTH）' },

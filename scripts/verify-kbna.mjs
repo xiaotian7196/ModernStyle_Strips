@@ -57,26 +57,26 @@ const feed = {
     unique_users: 14,
   },
   pilots: [
-    // 1. Valid DRW RNAV SID >= 15,000 (PARDN5 HODJS -> KDFW @ FL340 EVEN) => 20R (South) / 02L (North), CLIMB VIA SID, NO alert
-    pilot('SWA101', 4001, 36.124, -86.678, flightPlan('KBNA', 'KDFW', 'PARDN5 HODJS J101 LIT', { type: 'B738', altitude: '34000' })),
-    // 2. Valid DRE RNAV SID < 15,000 (CHADM5 MUNNY -> KATL @ 11000 ODD) => 20C (South) / 02R (North), CVS EXCEPT 4,000, NO alert
-    pilot('DAL202', 4002, 36.125, -86.677, flightPlan('KBNA', 'KATL', 'CHADM5 MUNNY V54', { type: 'A320', altitude: '11000' })),
+    // 1. Valid DRW RNAV SID >= 15,000 + ZFW LOA (PARDN5 HODJS LIT BRDJE5 -> KDFW @ FL340 EVEN) => 20R (South) / 02L (North), CLIMB VIA SID, NO alert
+    pilot('SWA101', 4001, 36.124, -86.678, flightPlan('KBNA', 'KDFW', 'PARDN5 HODJS LIT BRDJE5', { type: 'B738', altitude: '34000' })),
+    // 2. Valid DRE RNAV SID < 15,000 + ZTL LOA (CHADM5 MUNNY CHPPR1 -> KATL @ 11000 ODD) => 20C (South) / 02R (North), CVS EXCEPT 4,000, NO alert
+    pilot('DAL202', 4002, 36.125, -86.677, flightPlan('KBNA', 'KATL', 'CHADM5 MUNNY CHPPR1', { type: 'A320', altitude: '11000' })),
     // 3. Valid DRE FLAME5 (FLAME5 GENDE -> KMCO @ FL350 ODD) => 20C (South), DIXII / DTA 200 + DRE POINT OUT REQ
     pilot('SWA303', 4003, 36.126, -86.678, flightPlan('KBNA', 'KMCO', 'FLAME5 GENDE Q110', { type: 'B38M', altitude: '35000' })),
     // 4. Outdated SID (GDOGG3 -> KORD @ FL340 EVEN) => OLD SID warn (GDOGG4), DRW 20R / 02L
     pilot('UAL404', 4004, 36.123, -86.679, flightPlan('KBNA', 'KORD', 'GDOGG3 FAPER DCT', { type: 'B739', altitude: '34000' })),
-    // 5. Mismatched transition (CHADM5 TPEEE -> KATL @ FL350) => BAD TRANS error
-    pilot('AAL505', 4005, 36.124, -86.676, flightPlan('KBNA', 'KATL', 'CHADM5 TPEEE DCT', { type: 'A321', altitude: '35000' })),
+    // 5. Mismatched transition (CHADM5 TPEEE -> KATL @ FL330) => BAD TRANS error
+    pilot('AAL505', 4005, 36.124, -86.676, flightPlan('KBNA', 'KATL', 'CHADM5 TPEEE CHPPR1', { type: 'A321', altitude: '33000' })),
     // 6. Foreign SID (DUCKZ5 from KMEM filed at KBNA -> KDFW @ FL340) => BAD SID error
-    pilot('FDX606', 4006, 36.125, -86.679, flightPlan('KBNA', 'KDFW', 'DUCKZ5 HELAR J101', { type: 'B763', altitude: '34000' })),
-    // 7. Jet IFR No-SID (DCT BNA -> KATL @ FL350) => NO SID warn, Maintain 4,000
-    pilot('JBU707', 4007, 36.122, -86.678, flightPlan('KBNA', 'KATL', 'DCT ATL', { type: 'A320', altitude: '35000' })),
+    pilot('FDX606', 4006, 36.125, -86.679, flightPlan('KBNA', 'KDFW', 'DUCKZ5 HELAR LIT BRDJE5', { type: 'B763', altitude: '34000' })),
+    // 7. Jet IFR No-SID (DCT CLT -> KCLT @ FL350) => NO SID warn, Maintain 4,000
+    pilot('JBU707', 4007, 36.122, -86.678, flightPlan('KBNA', 'KCLT', 'DCT CLT', { type: 'A320', altitude: '35000' })),
     // 8. PROP filing RNAV SID (CHADM5 -> KATL @ 9000) => red error PROP≠RNAV
     pilot('CFS808', 4008, 36.124, -86.675, flightPlan('KBNA', 'KATL', 'CHADM5 MUNNY', { type: 'C208', tas: '170', altitude: '9000', faa: 'L/C208/G', aircraft: 'C208/L-SDG/C' })),
-    // 9. PROP filing No-SID IFR (DCT ATL -> KATL @ 9000 ODD) => VALID for KBNA PROP (2-1-2.c: maintain 4,000, NO alert!)
+    // 9. PROP filing No-SID IFR (DCT VXV -> KATL @ 9000 ODD) => VALID for KBNA PROP (2-1-2.c: maintain 4,000, NO alert!)
     pilot('FDX809', 4009, 36.123, -86.675, flightPlan('KBNA', 'KATL', 'DCT VXV V54', { type: 'AT76', tas: '240', altitude: '9000', faa: 'M/AT76/G', aircraft: 'AT76/M-SDGRY/S' })),
-    // 10. Wrong odd/even altitude (CHADM5 -> KATL East @ FL340 EVEN) => ODD/EVEN warn
-    pilot('DAL910', 4010, 36.126, -86.676, flightPlan('KBNA', 'KATL', 'CHADM5 MUNNY', { type: 'B738', altitude: '34000' })),
+    // 10. Wrong odd/even altitude (CHADM5 -> KATL CHPPR1 East @ FL320 EVEN) => ODD/EVEN warn
+    pilot('DAL910', 4010, 36.126, -86.676, flightPlan('KBNA', 'KATL', 'CHADM5 MUNNY CHPPR1', { type: 'B738', altitude: '32000' })),
     // 11. VFR to KJWN below 3,000 ft => SOP 2-1-2.d tower frequency, NO alert
     pilot('N172JWN', 4011, 36.122, -86.676, flightPlan('KBNA', 'KJWN', 'DCT JWN', { rules: 'V', type: 'C172', tas: '110', altitude: '2500', faa: 'L/C172/G', aircraft: 'C172/L-SDG/C' })),
     // 12. VFR pattern at KBNA (C172 PROP) => PAT 1,600 FT
@@ -84,7 +84,17 @@ const feed = {
     // 13. International destination (CYYZ, non-US) => keeps 4-letter ICAO CYYZ in clearance
     pilot('ACA913', 4013, 36.125, -86.675, flightPlan('KBNA', 'CYYZ', 'KRSTA4 OLSIE J29', { type: 'A220', altitude: '35000' })),
     // 14. Arrival at KBNA => arrival info in RunwayPicker, RWY 13/31 coord warning
-    pilot('UPS914', 4014, 36.121, -86.678, flightPlan('KSDF', 'KBNA', 'RYANS2 BNA', { type: 'B752' })),
+    pilot('UPS914', 4014, 36.121, -86.678, flightPlan('KSDF', 'KBNA', 'CHSNE3 BNA', { type: 'B752' })),
+    // 15. ZTL LOA violation from KBNA (GLAVN instead of CHPPR + FL350 > FL330) => LOA RTE + LOA ALT
+    pilot('DAL915', 4015, 36.124, -86.674, flightPlan('KBNA', 'KATL', 'CHADM5 MUNNY GLAVN2', { type: 'B738', altitude: '35000' })),
+    // 16. ZID LOA compliant (KBNA -> KIND via HAGAL GIIBS4 @ FL330) => NO alert
+    pilot('SWA916', 4016, 36.125, -86.674, flightPlan('KBNA', 'KIND', 'KRSTA4 OLSIE HAGAL GIIBS4', { type: 'B738', altitude: '33000' })),
+    // 17. ZID LOA violation (KBNA -> KSDF missing MBELL# + FL310 > FL290) => LOA RTE + LOA ALT
+    pilot('UAL917', 4017, 36.126, -86.674, flightPlan('KBNA', 'KSDF', 'KRSTA4 OLSIE DCT SDF', { type: 'A319', altitude: '31000' })),
+    // 18. ZTL LOA violation (KBNA -> KCHA missing GQO) => LOA RTE
+    pilot('AAL918', 4018, 36.123, -86.674, flightPlan('KBNA', 'KCHA', 'TIPPN5 DENST DCT CHA', { type: 'E175', altitude: '11000' })),
+    // 19. NASHV7 + ZID LOA compliant (PROP -> KLEX via UNCKL @ 11000) => NO alert, Fly heading + Maintain 4,000
+    pilot('N172NSH', 4019, 36.122, -86.674, flightPlan('KBNA', 'KLEX', 'NASHV7 UNCKL', { type: 'BE20', tas: '250', altitude: '11000', faa: 'L/BE20/G', aircraft: 'BE20/L-SDG/C' })),
   ],
   controllers: [
     {
@@ -110,10 +120,14 @@ United States|K|
 KBNA|Nashville Intl|36.124472|-86.678194|BNA|KZME|0
 KDFW|Dallas Fort Worth Intl|32.896828|-97.037997|DFW|KZFW|0
 KATL|Hartsfield Jackson Atlanta Intl|33.636719|-84.428067|ATL|KZTL|0
+KCLT|Charlotte Douglas Intl|35.214000|-80.943139|CLT|KZTL|0
+KCHA|Chattanooga Lovell Field|35.035278|-85.203806|CHA|KZTL|0
 KMCO|Orlando Intl|28.429394|-81.308994|MCO|KZJX|0
 KORD|Chicago O Hare Intl|41.978603|-87.904842|ORD|KZAU|0
 KJWN|John C Tune|36.182400|-86.886700|JWN|KZME|0
 KSDF|Louisville Intl|38.174086|-85.736497|SDF|KZID|0
+KIND|Indianapolis Intl|39.717331|-86.294383|IND|KZID|0
+KLEX|Blue Grass|38.036500|-84.605889|LEX|KZID|0
 CYYZ|Toronto Pearson Intl|43.677223|-79.630556|YYZ|CZYZ|0
 `;
 
@@ -159,7 +173,7 @@ const run = async () => {
 
   await page.goto(`${BASE}/?reset=1&airport=KBNA`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.kmem-bar');
-  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 14);
+  await page.waitForFunction(() => document.querySelectorAll('.rack .strip').length === 19);
 
   const stripOf = (cs) => page.locator('.strip', { hasText: cs });
   const rwyOf = async (cs) => (await stripOf(cs).locator('.anno[data-anno="12"] .anno__value').innerText()).trim();
@@ -185,34 +199,53 @@ const run = async () => {
   check('N172BNA (VFR PROP pattern) has NO alert', (await alertOf('N172BNA')) === '', await alertOf('N172BNA'));
   check('UPS914 (arrival) has no auto departure runway or route alert', (await rwyOf('UPS914')) === '' && (await alertOf('UPS914')) === '');
 
-  // Check SWA101 OK popover (Climb via SID, RNAV to BUBYY, LC1 118.600, DRW 119.350, US airport name)
+  // Check SWA101 OK popover (Climb via SID expect FL340, RNAV to BUBYY, LC1 118.600, DRW 119.350, US airport name, ZFW LOA)
   await stripOf('SWA101').locator('.route-ok').click();
   await page.waitForSelector('.kmem-popover--ok');
   const swaPop = await page.locator('.kmem-popover--ok').innerText();
   check(
-    'SWA101 (PARDN5 >=15,000) shows Climb via SID, RNAV to BUBYY (DTA 250), LC1 118.600, DRW 119.350, US airport name',
+    'SWA101 (PARDN5 >=15,000) shows Climb via SID expect FL340, RNAV to BUBYY (DTA 250), LC1 118.600, DRW 119.350, ZFW LOA',
     swaPop.includes('KBNA SOP CLEARANCE') &&
       swaPop.includes('cleared to Dallas Fort Worth Intl') &&
-      swaPop.includes('Climb via SID.') &&
+      swaPop.includes('Climb via SID, expect FL340 10 min after dep.') &&
       swaPop.includes('RNAV to BUBYY (DTA 250)') &&
       swaPop.includes('LC1 118.600') &&
       swaPop.includes('DRW 119.350') &&
-      swaPop.includes('CLIMB VIA SID'),
+      swaPop.includes('CLIMB VIA SID') &&
+      swaPop.includes('ZFW LOA'),
     swaPop.replace(/\s+/g, ' '),
   );
   await page.keyboard.press('Escape');
 
-  // Check DAL202 OK popover (<15,000 => Climb via SID except maintain 4,000, RNAV to FIDLL, DRE 118.400)
+  // Check DAL202 OK popover (<15,000 => Climb via SID except maintain 4,000, expect 11,000, RNAV to FIDLL, DRE 118.400, ZTL LOA CHPPR)
   await stripOf('DAL202').locator('.route-ok').click();
   await page.waitForSelector('.kmem-popover--ok');
   const dalPop = await page.locator('.kmem-popover--ok').innerText();
   check(
-    'DAL202 (CHADM5 <15,000) shows CVS EXCEPT 4,000, RNAV to FIDLL (DTA 160), DRE 118.400',
-    dalPop.includes('Climb via SID except maintain 4,000') &&
+    'DAL202 (CHADM5 <15,000) shows CVS EXCEPT 4,000, expect 11,000, RNAV to FIDLL (DTA 160), DRE 118.400, ZTL LOA CHPPR',
+    dalPop.includes('Climb via SID except maintain 4,000, expect 11,000 10 min after dep.') &&
       dalPop.includes('CVS EXCEPT 4,000') &&
       dalPop.includes('RNAV to FIDLL (DTA 160)') &&
-      dalPop.includes('DRE 118.400'),
+      dalPop.includes('DRE 118.400') &&
+      dalPop.includes('ZTL LOA: CHPPR STAR'),
     dalPop.replace(/\s+/g, ' '),
+  );
+  await page.keyboard.press('Escape');
+
+  // Verify new KBNA ZME External LOA & NASHV7 checks
+  check('DAL915 (KBNA->KATL GLAVN2 @ FL350) shows LOA RTE +1 (needs CHPPR & AOB FL330)', (await alertOf('DAL915')).includes('LOA RTE') && (await alertOf('DAL915')).includes('+1'), await alertOf('DAL915'));
+  check('SWA916 (KBNA->KIND HAGAL GIIBS4 @ FL330) is ZID LOA compliant (NO alert)', (await alertOf('SWA916')) === '', await alertOf('SWA916'));
+  check('UAL917 (KBNA->KSDF missing MBELL# @ FL310) shows LOA RTE +1 (LOA ALT)', (await alertOf('UAL917')).includes('LOA RTE') && (await alertOf('UAL917')).includes('+1'), await alertOf('UAL917'));
+  check('AAL918 (KBNA->KCHA missing GQO) shows LOA RTE error', (await alertOf('AAL918')).includes('LOA RTE'), await alertOf('AAL918'));
+  check('N172NSH (PROP NASHV7 UNCKL -> KLEX @ 11000) is ZID LOA compliant (NO alert)', (await alertOf('N172NSH')) === '', await alertOf('N172NSH'));
+
+  await stripOf('N172NSH').locator('.route-ok').click();
+  await page.waitForSelector('.kmem-popover--ok');
+  const nashvPop = await page.locator('.kmem-popover--ok').innerText();
+  check(
+    'N172NSH (NASHV7 UNCKL -> KLEX) shows Fly heading, Maintain 4,000, and ZID LOA UNCKL',
+    nashvPop.includes('Fly heading') && nashvPop.includes('Maintain 4,000') && nashvPop.includes('ZID LOA: via UNCKL'),
+    nashvPop.replace(/\s+/g, ' '),
   );
   await page.keyboard.press('Escape');
 
@@ -298,14 +331,18 @@ const run = async () => {
   );
   await page.keyboard.press('Escape');
 
-  // Manually assign RWY 31 to SWA101 -> resolves SOP 4-1-5.d heading 1 DME 280
+  // Manually assign RWY 31 to SWA101 -> resolves SOP 4-1-5.d heading 1 DME 280 & ZME Ref resume fix KELLO
   await stripOf('SWA101').locator('.anno[data-anno="12"]').click();
   await page.waitForSelector('.rwy-picker');
   await page.locator('.rwy-picker__btn', { hasText: '31' }).click();
   await stripOf('SWA101').locator('.route-ok').click();
   await page.waitForSelector('.kmem-popover--ok');
   const rwy31Pop = await page.locator('.kmem-popover--ok').innerText();
-  check('Manual RWY 31 on DRW SWA101 resolves heading 1 DME 280 (SOP 4-1-5.d)', rwy31Pop.includes('1 DME 280'), rwy31Pop.replace(/\s+/g, ' '));
+  check(
+    'Manual RWY 31 on DRW SWA101 (PARDN5) resolves heading 1 DME 280 and resume fix KELLO (ZME Ref)',
+    rwy31Pop.includes('1 DME 280') && rwy31Pop.includes('KELLO'),
+    rwy31Pop.replace(/\s+/g, ' '),
+  );
   await page.keyboard.press('Escape');
 
   // Verify KBNA arrival RunwayPicker & RWY 13 coordination warning (SOP 5-1-1.c)

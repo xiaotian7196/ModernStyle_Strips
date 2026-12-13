@@ -45,7 +45,7 @@ export function RunwayPicker({
   useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
-    input.focus();
+    input.focus({ preventScroll: true });
     input.select();
   }, []);
 
@@ -82,12 +82,17 @@ export function RunwayPicker({
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onClose);
-    window.addEventListener('scroll', onScroll, true);
+    let scrollArmed = false;
+    const rafId = window.requestAnimationFrame(() => {
+      scrollArmed = true;
+      window.addEventListener('scroll', onScroll, true);
+    });
     return () => {
+      window.cancelAnimationFrame(rafId);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onClose);
-      window.removeEventListener('scroll', onScroll, true);
+      if (scrollArmed) window.removeEventListener('scroll', onScroll, true);
     };
   }, [onClose]);
 
@@ -117,20 +122,31 @@ export function RunwayPicker({
       {kmemCheck?.applicable && kmemCheck.assignedRunway && (() => {
         const isKbna = kmemCheck.airportIcao === 'KBNA';
         const isKfsm = kmemCheck.airportIcao === 'KFSM';
-        const kbnaResolved = isKbna ? resolveKbnaHeading(kmemCheck, current || kmemCheck.assignedRunway) : null;
-        const kfsmResolved = isKfsm ? resolveKfsmHeading(kmemCheck, current || kmemCheck.assignedRunway) : null;
+        const activeRwy = current || kmemCheck.assignedRunway;
+        const kbnaResolved = isKbna ? resolveKbnaHeading(kmemCheck, activeRwy) : null;
+        const kfsmResolved = isKfsm ? resolveKfsmHeading(kmemCheck, activeRwy) : null;
+        const kmemResolved = !isKbna && !isKfsm ? resolveKmemHeading(kmemCheck, activeRwy) : null;
         const heading = isKbna
           ? kbnaResolved?.heading ?? null
           : isKfsm
             ? kfsmResolved?.heading ?? null
-            : resolveKmemHeading(kmemCheck, current || kmemCheck.assignedRunway);
-        const rnavFix = isKbna ? kbnaResolved?.rnavInitialFix ?? null : null;
+            : kmemResolved?.heading ?? null;
+        const rnavFix = isKbna
+          ? kbnaResolved?.rnavInitialFix ?? null
+          : !isKfsm
+            ? kmemResolved?.rnavInitialFix ?? null
+            : null;
+        const resolvedNote = isKbna
+          ? kbnaResolved?.note ?? null
+          : isKfsm
+            ? kfsmResolved?.note ?? null
+            : kmemResolved?.note ?? null;
         const lc =
           (isKbna
-            ? getKbnaLocalSector(current || kmemCheck.assignedRunway)
+            ? getKbnaLocalSector(activeRwy)
             : isKfsm
-              ? getKfsmLocalSector(current || kmemCheck.assignedRunway)
-              : getKmemLocalSector(current || kmemCheck.assignedRunway)) ?? kmemCheck.localSector;
+              ? getKfsmLocalSector(activeRwy)
+              : getKmemLocalSector(activeRwy)) ?? kmemCheck.localSector;
         return (
           <div className="rwy-picker__sop">
             <div className="rwy-picker__sop-row">
@@ -150,9 +166,13 @@ export function RunwayPicker({
                       : `HDG ${heading}`
                     : isKfsm
                       ? `HDG ${heading}`
-                      : kmemCheck.headingMode === 'rnav'
-                        ? `RNAV (DCA ${heading})`
-                        : `HDG ${heading}`}
+                      : rnavFix
+                        ? `RNAV to ${rnavFix} (DCA ${heading})`
+                        : heading === 'RWY HDG'
+                          ? 'RWY HDG'
+                          : kmemCheck.headingMode === 'rnav'
+                            ? `RNAV (DCA ${heading})`
+                            : `HDG ${heading}`}
                 </span>
               )}
               <span>
@@ -163,7 +183,7 @@ export function RunwayPicker({
                     : `INIT ${kmemCheck.initialAltitudeFt}FT${kmemCheck.isTurbojet ? '' : ` · PAT ${kmemCheck.patternAltitudeFt}FT`}`}
               </span>
               {lc && <span>{lc.id} {lc.frequency}</span>}
-              {isKfsm && kfsmResolved?.note && <span>{kfsmResolved.note}</span>}
+              {resolvedNote && <span>{resolvedNote}</span>}
               {kmemCheck.eligibleRunways.length > 1 && (
                 <span>{isKbna ? 'ACTIVE' : '3-1-1'}: {kmemCheck.eligibleRunways.join('/')}</span>
               )}

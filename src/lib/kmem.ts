@@ -3,8 +3,9 @@ import type { VatsimAirport, VatsimController } from './vatsim';
 import { distanceNm, isUnitedStatesAirport } from './vatsim';
 
 /* ------------------------------------------------------------------ *
- * KMEM (Memphis Intl) ATCT SOP V2.2 — Departure Route Check &
- * Runway Assignment Engine (supplemented with Navigraph CIFP 2611)
+ * KMEM (Memphis Intl) ATCT SOP V2.2 + ZME Reference Card & MEM
+ * Departure Reference — Departure Route Check, LOA & Runway Engine
+ * (supplemented with Navigraph CIFP 2611)
  * ------------------------------------------------------------------ */
 
 export const KMEM_ICAO = 'KMEM';
@@ -88,6 +89,7 @@ export interface KmemDepartureCheck {
   airspaceNote?: string;
   pdcRef?: string;
   proceduralNote?: string | null;
+  loaNote?: string | null;
   clearanceText: string | null;
   issues: KmemRouteIssue[];
   highestSeverity: KmemIssueSeverity | null;
@@ -104,8 +106,13 @@ interface ProcedureSpec {
   side: KmemSide;
   northGroup: 'BEEAL' | 'DLONG' | 'SLONN' | 'JAAXX';
   northHeading: string;
-  southGroup: 'CHETO' | 'EMIIT' | 'RIBBZ';
+  /** Initial RNAV fix on RWY 18L / 18C (ZME Ref Card & MEM Departure Ref) */
+  southFix18LC: 'CHETO' | 'RIBZZ' | 'GADEC';
+  /** Initial RNAV fix on RWY 18R (ZME Ref Card & MEM Departure Ref) */
+  southFix18R: 'CHETO' | 'RIBZZ' | 'EMIIT' | 'HURTN';
   southHeading: string;
+  /** MEM Departure Reference Page 2: OLEMS# / SONEI prefers 18C in South ops. */
+  preferredSouthRunway?: '18C' | '18R';
   m03Rule: KmemM03Rule;
   minAltitudeFt?: number;
 }
@@ -117,7 +124,7 @@ const ELVIS_CURRENT_NUMBER = 4;
  * Includes known SOP spelling variants (NIKIE/NIKEI, CHLDER/CHLDR) and 3-letter codes.
  */
 const RNAV_SIDS: readonly ProcedureSpec[] = [
-  // WEST — BEEAL (North HDG 330) / EMIIT (South HDG 180) — SOUTH sector
+  // WEST — BEEAL (North HDG 330) / GADEC(18L/C) or EMIIT/HURTN(18R) (South HDG 180) — SOUTH sector
   {
     root: 'PIEPE',
     currentNumber: 6,
@@ -128,7 +135,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'EMIIT',
+    southFix18LC: 'GADEC',
+    southFix18R: 'EMIIT',
     southHeading: '180',
     m03Rule: 'none',
   },
@@ -142,8 +150,10 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'EMIIT',
+    southFix18LC: 'GADEC',
+    southFix18R: 'EMIIT',
     southHeading: '180',
+    preferredSouthRunway: '18C',
     m03Rule: 'night-window',
   },
   {
@@ -156,7 +166,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'EMIIT',
+    southFix18LC: 'GADEC',
+    southFix18R: 'HURTN',
     southHeading: '180',
     m03Rule: 'night-window',
   },
@@ -170,7 +181,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'EMIIT',
+    southFix18LC: 'GADEC',
+    southFix18R: 'HURTN',
     southHeading: '180',
     m03Rule: 'night-window',
   },
@@ -186,7 +198,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'none',
   },
@@ -200,7 +213,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'none',
   },
@@ -214,7 +228,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'none',
   },
@@ -228,7 +243,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'night-window',
   },
@@ -242,7 +258,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'night-window',
   },
@@ -258,7 +275,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'DLONG',
     northHeading: '350',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'night-window',
   },
@@ -272,12 +290,13 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'DLONG',
     northHeading: '350',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'none',
   },
 
-  // EAST — SLONN (North HDG 015) / RIBBZ (South HDG 165/160) — NORTH sector
+  // EAST — SLONN (North HDG 015) / RIBZZ (South HDG 165/160) — NORTH sector
   {
     root: 'SELPH',
     currentNumber: 7,
@@ -288,7 +307,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'SLONN',
     northHeading: '015',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -302,7 +322,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'SLONN',
     northHeading: '015',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -316,12 +337,13 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'SLONN',
     northHeading: '015',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'night-window',
   },
 
-  // EAST — JAAXX (North HDG 030) / RIBBZ (South HDG 165/160) — EAST sector
+  // EAST — JAAXX (North HDG 030) / RIBZZ (South HDG 165/160) — EAST sector
   {
     root: 'GOETZ',
     currentNumber: 7,
@@ -332,7 +354,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'JAAXX',
     northHeading: '030',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -346,7 +369,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'JAAXX',
     northHeading: '030',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -360,7 +384,8 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'JAAXX',
     northHeading: '030',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -374,17 +399,18 @@ const RNAV_SIDS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'JAAXX',
     northHeading: '030',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'night-window',
   },
 ];
 
 /**
- * All 18 ELVIS4 transitions (CIFP 2611 + ZME MEM ATCT SOP V2.2 2-1-3 & 4-1-5).
+ * All 18 ELVIS4 transitions (CIFP 2611 + ZME MEM ATCT SOP V2.2 2-1-3 & 4-1-5 + MEM Departure Ref).
  */
 const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
-  // WEST — SOUTH sector (BEEAL / EMIIT)
+  // WEST — SOUTH sector (BEEAL / GADEC·EMIIT·HURTN)
   {
     root: 'SONEI',
     aliases: ['TS1'],
@@ -393,8 +419,10 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'EMIIT',
+    southFix18LC: 'GADEC',
+    southFix18R: 'EMIIT',
     southHeading: '180',
+    preferredSouthRunway: '18C',
     m03Rule: 'always',
     minAltitudeFt: 8000,
   },
@@ -406,7 +434,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'EMIIT',
+    southFix18LC: 'GADEC',
+    southFix18R: 'EMIIT',
     southHeading: '180',
     m03Rule: 'none',
   },
@@ -418,7 +447,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'EMIIT',
+    southFix18LC: 'GADEC',
+    southFix18R: 'HURTN',
     southHeading: '180',
     m03Rule: 'night-window',
   },
@@ -430,7 +460,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'EMIIT',
+    southFix18LC: 'GADEC',
+    southFix18R: 'HURTN',
     southHeading: '180',
     m03Rule: 'night-window',
   },
@@ -444,7 +475,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'none',
   },
@@ -456,7 +488,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'none',
   },
@@ -468,7 +501,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'none',
   },
@@ -480,7 +514,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'night-window',
   },
@@ -492,7 +527,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'BEEAL',
     northHeading: '330',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'night-window',
   },
@@ -506,7 +542,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'DLONG',
     northHeading: '350',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'always',
     minAltitudeFt: 15000,
@@ -519,12 +556,13 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'WEST',
     northGroup: 'DLONG',
     northHeading: '350',
-    southGroup: 'CHETO',
+    southFix18LC: 'CHETO',
+    southFix18R: 'CHETO',
     southHeading: '200',
     m03Rule: 'none',
   },
 
-  // EAST — NORTH sector (SLONN / RIBBZ)
+  // EAST — NORTH sector (SLONN / RIBZZ)
   {
     root: 'NTREE',
     aliases: ['TN3'],
@@ -533,7 +571,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'SLONN',
     northHeading: '015',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -545,7 +584,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'SLONN',
     northHeading: '015',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -557,12 +597,13 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'SLONN',
     northHeading: '015',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'night-window',
   },
 
-  // EAST — EAST sector (JAAXX / RIBBZ)
+  // EAST — EAST sector (JAAXX / RIBZZ)
   {
     root: 'EONEE',
     aliases: ['TE1'],
@@ -571,7 +612,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'JAAXX',
     northHeading: '030',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -583,7 +625,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'JAAXX',
     northHeading: '030',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -595,7 +638,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'JAAXX',
     northHeading: '030',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'none',
   },
@@ -607,7 +651,8 @@ const ELVIS_TRANSITIONS: readonly ProcedureSpec[] = [
     side: 'EAST',
     northGroup: 'JAAXX',
     northHeading: '030',
-    southGroup: 'RIBBZ',
+    southFix18LC: 'RIBZZ',
+    southFix18R: 'RIBZZ',
     southHeading: '165 (18C) / 160 (18L)',
     m03Rule: 'night-window',
   },
@@ -918,18 +963,81 @@ export const getKmemLocalSector = (runway: string | null | undefined): KmemLocal
   return null;
 };
 
-/** SOP 4-1-5: Resolve SOUTH EAST RIBBZ heading specifically for 18C (165) vs 18L (160). */
+/**
+ * SOP 4-1-5 + ZME Ref Card + MEM Departure Ref:
+ * Resolve KMEM heading & initial RNAV waypoint dynamically for 36s, 18L/18C, 18R, and 9/27.
+ */
 export const resolveKmemHeading = (
   check: KmemDepartureCheck,
   activeRunway?: string | null,
-): string | null => {
-  if (!check.initialHeading) return null;
-  if (check.initialHeading.includes('18C') && check.initialHeading.includes('18L')) {
-    const clean = (activeRunway ?? '').trim().toUpperCase().split('/')[0] ?? '';
-    if (clean === '18C') return '165';
-    if (clean === '18L') return '160';
+): { heading: string | null; rnavInitialFix: string | null; note: string | null } => {
+  const rwy = (activeRunway || check.assignedRunway || '').trim().toUpperCase().split('/')[0] ?? '';
+  const isRnavJet = check.headingMode === 'rnav';
+  const spec =
+    check.procedureKind === 'rnav-sid' && check.currentProcedure
+      ? RNAV_SID_BY_KEY.get(check.currentProcedure.replace(/\d$/, '')) ?? null
+      : check.procedureKind === 'elvis' && check.transition
+        ? ELVIS_TRANS_BY_KEY.get(check.transition) ?? null
+        : null;
+
+  if (rwy === '9' || rwy === '09' || rwy === '27') {
+    return {
+      heading: 'RWY HDG',
+      rnavInitialFix: null,
+      note: isRnavJet
+        ? 'RWY 9/27: 跑道航向，等待雷达引导接入 RNAV 离场 (ZME Ref)'
+        : 'RWY 9/27: 全部离场分配跑道航向 (MEM Dep Ref)',
+    };
   }
-  return check.initialHeading;
+
+  const resolveSouthHeading = (raw: string | null): string | null => {
+    if (!raw) return null;
+    if (raw.includes('18C') && raw.includes('18L')) {
+      if (rwy === '18C') return '165';
+      if (rwy === '18L') return '160';
+    }
+    return raw;
+  };
+
+  if (rwy.startsWith('36')) {
+    const heading =
+      check.headingMode === 'rwy-hdg'
+        ? 'RWY HDG'
+        : !check.isTurbojet && check.side
+          ? check.side === 'WEST'
+            ? '315'
+            : '045'
+          : spec
+            ? spec.northHeading
+            : check.initialHeading;
+    return {
+      heading,
+      rnavInitialFix: isRnavJet && spec ? spec.northGroup : null,
+      note: null,
+    };
+  }
+
+  if (rwy.startsWith('18')) {
+    const heading =
+      check.headingMode === 'rwy-hdg'
+        ? 'RWY HDG'
+        : !check.isTurbojet && check.side
+          ? check.side === 'WEST'
+            ? '220'
+            : '140'
+          : resolveSouthHeading(spec ? spec.southHeading : check.initialHeading);
+    return {
+      heading,
+      rnavInitialFix: isRnavJet && spec ? (rwy === '18R' ? spec.southFix18R : spec.southFix18LC) : null,
+      note: null,
+    };
+  }
+
+  return {
+    heading: resolveSouthHeading(check.initialHeading),
+    rnavInitialFix: check.rnavInitialFix ?? null,
+    note: null,
+  };
 };
 
 /**
@@ -966,10 +1074,13 @@ export const analyzeKmemArrivalCrda = (
 ): KmemArrivalCrdaCheck => {
   if (flow !== 'south') {
     return {
-      applicable: false,
+      applicable: true,
       flow,
       authorizedRwy27: true,
-      reason: 'NORTH flow: RWY 9/27 optional',
+      headerLabel: 'KMEM NORTH ARRIVAL',
+      statusLabel: '36L/36R (CALM)',
+      reason:
+        'ZME Ref: 喷气机 DESCEND VIA (BLUZZ4/BRBBQ3/HOBRK3/VANZE3) · 涡桨直飞进场点直飞 MEM 过 TCP 8,000',
     };
   }
   const authorizedRwy27 = isKmemRwy27CrdaAuthorized(aircraftType, filing);
@@ -978,13 +1089,35 @@ export const analyzeKmemArrivalCrda = (
     flow,
     authorizedRwy27,
     reason: authorizedRwy27
-      ? 'SOP 4-1-4.b.1 CRDA: CWT E–I 可用 RWY 27'
+      ? 'SOP 4-1-4.b.1 CRDA: CWT E–I 可用 RWY 27 · 喷气机 DESCEND VIA · 涡桨直飞进场点 @ 8,000'
       : 'SOP 4-1-4.b.1 CRDA: 重型/超重型 (A–D) 禁止使用 RWY 27，请分配 18L/18R',
   };
 };
 
 export const formatAltShort = (feet: number): string =>
   feet >= 18_000 && feet % 1000 === 0 ? `FL${feet / 100}` : feet.toLocaleString();
+
+/** ZME Reference Card: INITIAL HEADING FROM MEM (SW EVEN vs NE ODD). */
+const KMEM_HEMISPHERE_OVERRIDES: Readonly<Record<string, { eastbound: boolean; heading: string }>> = {
+  // SW EVEN
+  KSTL: { eastbound: false, heading: '355' },
+  KDFW: { eastbound: false, heading: '250' },
+  KMSY: { eastbound: false, heading: '184' },
+  KNEW: { eastbound: false, heading: '184' },
+  KSGF: { eastbound: false, heading: '309' },
+  KMCI: { eastbound: false, heading: '319' },
+  KMKC: { eastbound: false, heading: '319' },
+  KMSP: { eastbound: false, heading: '345' },
+  KJAN: { eastbound: false, heading: '183' },
+  // NE ODD
+  KCLT: { eastbound: true, heading: '086' },
+  KIND: { eastbound: true, heading: '030' },
+  KCMI: { eastbound: true, heading: '016' },
+  KJAX: { eastbound: true, heading: '120' },
+  KORD: { eastbound: true, heading: '014' },
+  KATL: { eastbound: true, heading: '105' },
+  KMOB: { eastbound: true, heading: '161' },
+};
 
 /** Shared FAA 7110.65 / 14 CFR 91.179 & 91.159 cruising altitude & hemispherical odd/even checker. */
 export const collectCruisingAltitudeIssues = (params: {
@@ -995,20 +1128,28 @@ export const collectCruisingAltitudeIssues = (params: {
   destBearing: number | null;
   destDistNm: number | null;
   magVarWestDeg: number;
+  forcedEastbound?: boolean | null;
   vfrMinAglRefFt?: number;
   vfrSopRefPrefix?: string;
   addIssue: (issue: KmemRouteIssue) => void;
 }): void => {
-  const { filedAltFt, isVfr, isLocalIfr, destIcao, destBearing, destDistNm, magVarWestDeg, addIssue } = params;
+  const { filedAltFt, isVfr, isLocalIfr, destIcao, destBearing, destDistNm, magVarWestDeg, forcedEastbound, addIssue } = params;
   const vfrRefPrefix = params.vfrSopRefPrefix ?? 'SOP 4-1-2.a / ';
   if (filedAltFt === null) return;
   const magCourse = destBearing !== null ? ((destBearing + magVarWestDeg) % 360 + 360) % 360 : null;
-  // Leave an ±8° deadband around 000°/180° magnetic to avoid false alarms on near-due-N/S routes.
+  // Leave an ±8° deadband around 000°/180° magnetic unless an explicit ZME Reference Card hemisphere applies.
   const hasClearHemisphere =
-    magCourse !== null &&
-    (destDistNm === null || destDistNm > 35) &&
-    !(magCourse < 8 || magCourse > 352 || Math.abs(magCourse - 180) < 8);
-  const eastbound = magCourse !== null && magCourse < 180;
+    forcedEastbound !== undefined && forcedEastbound !== null
+      ? true
+      : magCourse !== null &&
+        (destDistNm === null || destDistNm > 35) &&
+        !(magCourse < 8 || magCourse > 352 || Math.abs(magCourse - 180) < 8);
+  const eastbound =
+    forcedEastbound !== undefined && forcedEastbound !== null
+      ? forcedEastbound
+      : magCourse !== null && magCourse < 180;
+  const courseLabel =
+    magCourse !== null ? `磁航迹约 ${String(Math.round(magCourse)).padStart(3, '0')}°` : 'ZME 参考卡航向';
 
   if (isVfr) {
     if (filedAltFt >= 18_000) {
@@ -1029,7 +1170,7 @@ export const collectCruisingAltitudeIssues = (params: {
           severity: 'warn',
           title: `VFR 巡航高度不符合半球规则 (${filedAltFt.toLocaleString()} ft)`,
           detail: hasClearHemisphere
-            ? `目的地 ${destIcao} 磁航迹约 ${String(Math.round(magCourse!)).padStart(3, '0')}°（${eastbound ? '东行 000°–179° 应选奇数+500 ft' : '西行 180°–359° 应选偶数+500 ft'}），3,000 ft AGL 以上 VFR 高度建议修正。`
+            ? `目的地 ${destIcao} ${courseLabel}（${eastbound ? '东行 000°–179° 应选奇数+500 ft' : '西行 180°–359° 应选偶数+500 ft'}），3,000 ft AGL 以上 VFR 高度建议修正。`
             : `3,000 ft AGL 以上 VFR 巡航高度应为整千英尺 + 500 ft（东行奇数+500，西行偶数+500）。`,
           sopRef: `${vfrRefPrefix}91.159`,
         });
@@ -1069,7 +1210,7 @@ export const collectCruisingAltitudeIssues = (params: {
           code: 'ODD/EVEN',
           severity: 'warn',
           title: `巡航高度与航向奇偶层不符 (${formatAltShort(filedAltFt)})`,
-          detail: `目的地 ${destIcao} 磁航迹约 ${String(Math.round(magCourse!)).padStart(3, '0')}°（${eastbound ? '东行 000°–179° 应选奇数层' : '西行 180°–359° 应选偶数层'}），建议改批 ${formatAltShort(lowerSug)} 或 ${formatAltShort(upperSug)}。`,
+          detail: `目的地 ${destIcao} ${courseLabel}（${eastbound ? '东行 000°–179° 应选奇数层' : '西行 180°–359° 应选偶数层'}），建议改批 ${formatAltShort(lowerSug)} 或 ${formatAltShort(upperSug)}。`,
           sopRef: '7110.65 / 91.179',
         });
       }
@@ -1077,11 +1218,366 @@ export const collectCruisingAltitudeIssues = (params: {
   }
 };
 
+/** Atlanta satellite airports publishing the BUKHD STAR (North of J52 per ZME-ZTL LOA). */
+const ZTL_ATL_SATELLITES = new Set([
+  'KPDK', 'KFTY', 'KRYY', 'KLZU', 'KMGE', 'KCCO', 'KFFC', 'KHMP', 'KPUJ', 'KVPC', 'KCVC',
+]);
+
+/** Pensacola / Eglin terminal area airports covered by ZME-ZHU PNS area LOA. */
+const ZHU_PNS_AREA = new Set([
+  'KPNS', 'KNPA', 'KNSE', 'KNDZ', 'KJKA', 'KVPS', 'KDTS', 'KHRT', 'KEGI', 'KCEW',
+]);
+
+const routeHasStar = (tokens: readonly string[], root: string): boolean =>
+  tokens.some(
+    (token) =>
+      token === root ||
+      (token.startsWith(root) && token.length === root.length + 1 && token[root.length]! >= '0' && token[root.length]! <= '9'),
+  );
+
 /**
- * SOP 3-1-1.b + 4-1-4 + 4-1-5 runway selection.
+ * Shared ZME Reference Card External Letters of Agreement (ZTL, ZHU, ZID, ZKC, ZFW)
+ * route & altitude checker for KMEM and KBNA IFR departures.
+ * Both KMEM and KBNA lie North of J52 (ZTL) and East of J180 (ZKC).
+ */
+export const collectZmeLoaIssues = (params: {
+  originIcao: 'KMEM' | 'KBNA';
+  destIcao: string;
+  tokens: readonly string[];
+  filedAltFt: number | null;
+  isVfr: boolean;
+  isLocalIfr: boolean;
+  isTurbojet: boolean;
+  isNonRnav: boolean;
+  addIssue: (issue: KmemRouteIssue) => void;
+}): string | null => {
+  const { originIcao, destIcao, tokens, filedAltFt, isVfr, isLocalIfr, isTurbojet, isNonRnav, addIssue } = params;
+  if (isVfr || isLocalIfr || !destIcao) return null;
+
+  const hasRoute = tokens.length > 0;
+  const canFlyRnavStar = isTurbojet && !isNonRnav;
+  const hasFix = (fix: string) => tokens.includes(fix);
+  const hasStar = (root: string) => routeHasStar(tokens, root);
+
+  const checkAltCap = (maxFt: number, sopRef: string, label: string) => {
+    if (filedAltFt !== null && filedAltFt > maxFt) {
+      addIssue({
+        code: 'LOA ALT',
+        severity: 'warn',
+        title: `高于 ${sopRef} 高度限制 (${label})`,
+        detail: `${sopRef}：飞往 ${destIcao} 要求 ${label}，当前申报 ${formatAltShort(filedAltFt)}，请核实改批合规高度层。`,
+        sopRef,
+      });
+    }
+  };
+
+  // --- ATLANTA (ZTL) ---
+  if (destIcao === 'KATL') {
+    const reqStar = originIcao === 'KMEM' ? 'GLAVN' : 'CHPPR';
+    const originName = originIcao === 'KMEM' ? 'MEM' : 'BNA';
+    if (canFlyRnavStar && hasRoute && !hasStar(reqStar)) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: `KATL 缺少 ZTL LOA 进场 (${reqStar} STAR)`,
+        detail: `ZME-ZTL LOA：经 ${originName} 方向飞往 KATL 须使用 ${reqStar} STAR，且高度 AOB FL330。`,
+        sopRef: 'ZME-ZTL LOA',
+      });
+    }
+    checkAltCap(33_000, 'ZME-ZTL LOA', 'AOB FL330');
+    return `ZTL LOA: ${reqStar} STAR · AOB FL330`;
+  }
+
+  if (ZTL_ATL_SATELLITES.has(destIcao)) {
+    if (canFlyRnavStar && hasRoute && !hasStar('BUKHD')) {
+      const wrongBokrt = hasStar('BOKRT');
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: `${destIcao} 缺少 ZTL LOA 进场 (BUKHD STAR)`,
+        detail: wrongBokrt
+          ? `ZME-ZTL LOA：${originIcao} 位于 J52 以北，飞往 ATL 卫星机场 ${destIcao} 须使用 BUKHD STAR（非 J52 以南的 BOKRT STAR），AOB FL350。`
+          : `ZME-ZTL LOA：J52 以北飞往 ATL 卫星机场 ${destIcao} 须使用 BUKHD STAR，且高度 AOB FL350。`,
+        sopRef: 'ZME-ZTL LOA',
+      });
+    }
+    checkAltCap(35_000, 'ZME-ZTL LOA', 'AOB FL350');
+    return 'ZTL LOA: BUKHD STAR (North of J52) · AOB FL350';
+  }
+
+  if (destIcao === 'KTYS') {
+    checkAltCap(21_000, 'ZME-ZTL LOA', 'at FL210');
+    return 'ZTL LOA: TYS at FL210';
+  }
+
+  if (destIcao === 'KCHA') {
+    if (hasRoute && !hasFix('GQO')) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: 'KCHA 缺少 ZTL LOA 必经点 (GQO)',
+        detail: 'ZME-ZTL LOA：飞往 KCHA 须经 GQO，并在 GQO 30 DME 过点高度 11,000 ft。',
+        sopRef: 'ZME-ZTL LOA',
+      });
+    }
+    return 'ZTL LOA: via GQO · GQO 30 DME @ 11,000';
+  }
+
+  if (destIcao === 'KBHM') {
+    return 'ZTL LOA: 经进场点 (via arrival fix) · 核查 LOA 高度';
+  }
+
+  // --- HOUSTON (ZHU) ---
+  if (destIcao === 'KMSY' || destIcao === 'KNEW') {
+    if (canFlyRnavStar && hasRoute && !hasStar('TRSSH')) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: `${destIcao} 缺少 ZHU LOA 进场 (TRSSH STAR)`,
+        detail: `ZME-ZHU LOA：飞往 ${destIcao} 须使用 TRSSH STAR，并过界 AOB FL290。`,
+        sopRef: 'ZME-ZHU LOA',
+      });
+    }
+    checkAltCap(29_000, 'ZME-ZHU LOA', '过界 AOB FL290');
+    return 'ZHU LOA: TRSSH STAR · 过界 AOB FL290';
+  }
+
+  if (destIcao === 'KMOB') {
+    checkAltCap(23_000, 'ZME-ZHU LOA', '过界 AOB FL230 ↓ 11,000');
+    return 'ZHU LOA: 过界 AOB FL230 ↓ 11,000';
+  }
+
+  if (destIcao === 'KGPT' || destIcao === 'KBTR') {
+    checkAltCap(29_000, 'ZME-ZHU LOA', '过界 AOB FL290');
+    return 'ZHU LOA: 过界 AOB FL290';
+  }
+
+  if (destIcao === 'KAEX' || destIcao === 'KESF') {
+    checkAltCap(23_000, 'ZME-ZHU LOA', '过界 AOB FL230 ↓ 13,000');
+    return 'ZHU LOA: 过界 AOB FL230 ↓ 13,000';
+  }
+
+  if (ZHU_PNS_AREA.has(destIcao)) {
+    checkAltCap(27_000, 'ZME-ZHU LOA', 'PNS 区域过界 AOB FL270');
+    return 'ZHU LOA: PNS 区域过界 AOB FL270';
+  }
+
+  // --- INDIANAPOLIS (ZID) ---
+  if (destIcao === 'KCVG') {
+    if (hasRoute && !(hasFix('TERGE') && hasStar('SARGO'))) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: 'KCVG 缺少 ZID LOA 航路 (TERGE.SARGO#)',
+        detail: 'ZME-ZID LOA：飞往 KCVG 须经 TERGE.SARGO#（或 TERGE..HEREE..SARGO），且高度 ≤ FL310。',
+        sopRef: 'ZME-ZID LOA',
+      });
+    }
+    checkAltCap(31_000, 'ZME-ZID LOA', '≤ FL310');
+    return 'ZID LOA: TERGE.SARGO# (或 TERGE..HEREE..SARGO) · ≤ FL310';
+  }
+
+  if (destIcao === 'KEVV') {
+    checkAltCap(23_000, 'ZME-ZID LOA', '≤ FL230 ↓ 14,000');
+    return 'ZID LOA: ≤ FL230 ↓ 14,000';
+  }
+
+  if (destIcao === 'KIND') {
+    if (
+      canFlyRnavStar &&
+      hasRoute &&
+      !((hasFix('TERGE') && hasStar('SMUKE')) || (hasFix('HAGAL') && hasStar('GIIBS')))
+    ) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: 'KIND 缺少 ZID LOA 进场 (SMUKE# / GIIBS#)',
+        detail: 'ZME-ZID LOA：飞往 KIND 须经 TERGE.SMUKE# 或 HAGAL.GIIBS#，且高度 ≤ FL330。',
+        sopRef: 'ZME-ZID LOA',
+      });
+    }
+    checkAltCap(33_000, 'ZME-ZID LOA', '≤ FL330');
+    return 'ZID LOA: TERGE.SMUKE# 或 HAGAL.GIIBS# · ≤ FL330';
+  }
+
+  if (destIcao === 'KLEX') {
+    if (hasRoute && !hasFix('UNCKL')) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: 'KLEX 缺少 ZID LOA 必经点 (UNCKL)',
+        detail: 'ZME-ZID LOA：飞往 KLEX 须经 UNCKL，且高度 ≤ FL270 ↓ FL240。',
+        sopRef: 'ZME-ZID LOA',
+      });
+    }
+    checkAltCap(27_000, 'ZME-ZID LOA', '≤ FL270 ↓ FL240');
+    return 'ZID LOA: via UNCKL · ≤ FL270 ↓ FL240';
+  }
+
+  if (destIcao === 'KSDF') {
+    if (canFlyRnavStar && hasRoute && !hasStar('MBELL')) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: 'KSDF 缺少 ZID LOA 进场 (MBELL# STAR)',
+        detail: 'ZME-ZID LOA：飞往 KSDF 须使用 MBELL# STAR，且高度 ≤ FL290。',
+        sopRef: 'ZME-ZID LOA',
+      });
+    }
+    checkAltCap(29_000, 'ZME-ZID LOA', '≤ FL290');
+    return 'ZID LOA: MBELL# STAR · ≤ FL290';
+  }
+
+  // --- KANSAS CITY (ZKC) ---
+  if (destIcao === 'KSTL') {
+    if (canFlyRnavStar && hasRoute && !hasStar('BOOSH')) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: 'KSTL 缺少 ZKC LOA 进场 (BOOSH STAR)',
+        detail: `ZME-ZKC LOA：${originIcao} 位于 J180 以东，飞往 KSTL 须使用 BOOSH STAR（非 J180 以西的 SGF.KAYLA），且 AOB FL280。`,
+        sopRef: 'ZME-ZKC LOA',
+      });
+    }
+    checkAltCap(28_000, 'ZME-ZKC LOA', 'AOB FL280');
+    return 'ZKC LOA: BOOSH STAR (East of J180) · AOB FL280';
+  }
+
+  if (destIcao === 'KMCI') {
+    if (canFlyRnavStar && hasRoute && !((hasFix('KRTNY') || hasFix('NELVY')) && hasStar('MHOMS'))) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: 'KMCI 缺少 ZKC LOA 进场 (KRTNY/NELVY.MHOMS)',
+        detail: 'ZME-ZKC LOA：飞往 KMCI 须经 KRTNY 或 NELVY 过渡点进 MHOMS STAR。',
+        sopRef: 'ZME-ZKC LOA',
+      });
+    }
+    return 'ZKC LOA: KRTNY/NELVY.MHOMS STAR';
+  }
+
+  if (destIcao === 'KMKC') {
+    if (hasRoute && !((hasFix('SGF') || hasFix('KRAZO')) && hasStar('TYGER'))) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: 'KMKC 缺少 ZKC LOA 进场 (SGF/KRAZO.TYGER)',
+        detail: 'ZME-ZKC LOA：飞往 KMKC 须经 SGF 或 KRAZO 过渡点进 TYGER STAR。',
+        sopRef: 'ZME-ZKC LOA',
+      });
+    }
+    return 'ZKC LOA: SGF/KRAZO.TYGER STAR';
+  }
+
+  if (destIcao === 'KTUL') {
+    return 'ZKC LOA: TUL 30 DME @ 11,000（或经 ATA @ 6,000）';
+  }
+
+  if (destIcao === 'KBBG') {
+    if (hasRoute && !hasFix('CADAN')) {
+      addIssue({
+        code: 'LOA RTE',
+        severity: 'error',
+        title: 'KBBG 缺少 ZKC LOA 必经点 (CADAN)',
+        detail: 'ZME-ZKC LOA：飞往 KBBG 须经 DCT CADAN，交接高度 6,000 ft。',
+        sopRef: 'ZME-ZKC LOA',
+      });
+    }
+    return 'ZKC LOA: DCT CADAN @ 6,000';
+  }
+
+  // --- FORT WORTH (ZFW) ---
+  if (destIcao === 'KDFW') {
+    if (canFlyRnavStar && hasRoute) {
+      const hasNorthStar = hasStar('BRDJE') || hasStar('SEEVR');
+      const hasSouthStar = hasStar('WHINY') || hasStar('BEREE');
+      const hasLitRzc = hasFix('LIT') || hasFix('RZC');
+      const hasMlu = hasFix('MLU');
+      if (!hasNorthStar && !hasSouthStar) {
+        addIssue({
+          code: 'LOA RTE',
+          severity: 'error',
+          title: 'KDFW 缺少 ZFW LOA 进场 (BRDJE/SEEVR 或 WHINY/BEREE)',
+          detail: 'ZME-ZFW LOA：飞往 KDFW 须经 LIT/RZC 进 BRDJE#(北)/SEEVR#(南) STAR，或经 MLU 进 WHINY#(北)/BEREE#(南) STAR。',
+          sopRef: 'ZME-ZFW LOA',
+        });
+      } else if (hasNorthStar && hasMlu && !hasLitRzc) {
+        addIssue({
+          code: 'LOA RTE',
+          severity: 'error',
+          title: 'KDFW 航路走廊与 STAR 不匹配 (MLU)',
+          detail: 'ZME-ZFW LOA：经 MLU 走廊飞往 KDFW 须使用 WHINY#(北) 或 BEREE#(南) STAR，而非 BRDJE#/SEEVR#。',
+          sopRef: 'ZME-ZFW LOA',
+        });
+      } else if (hasSouthStar && hasLitRzc && !hasMlu) {
+        addIssue({
+          code: 'LOA RTE',
+          severity: 'error',
+          title: 'KDFW 航路走廊与 STAR 不匹配 (LIT/RZC)',
+          detail: 'ZME-ZFW LOA：经 LIT/RZC 走廊飞往 KDFW 须使用 BRDJE#(北) 或 SEEVR#(南) STAR，而非 WHINY#/BEREE#。',
+          sopRef: 'ZME-ZFW LOA',
+        });
+      }
+    }
+    return 'ZFW LOA: LIT/RZC → BRDJE(N)/SEEVR(S) · MLU → WHINY(N)/BEREE(S)';
+  }
+
+  if (destIcao === 'KDAL') {
+    if (canFlyRnavStar && hasRoute) {
+      const hasNorthStar = hasStar('CRIKT') || hasStar('HIBIL');
+      const hasSouthStar = hasStar('MNNDO') || hasStar('REDDN');
+      const hasLitRzc = hasFix('LIT') || hasFix('RZC');
+      const hasMlu = hasFix('MLU');
+      if (!hasNorthStar && !hasSouthStar) {
+        addIssue({
+          code: 'LOA RTE',
+          severity: 'error',
+          title: 'KDAL 缺少 ZFW LOA 进场 (CRIKT/HIBIL 或 MNNDO/REDDN)',
+          detail: 'ZME-ZFW LOA：飞往 KDAL 须经 LIT/RZC 进 CRIKT#(北)/HIBIL#(南) STAR，或经 MLU 进 MNNDO#(北)/REDDN#(南) STAR。',
+          sopRef: 'ZME-ZFW LOA',
+        });
+      } else if (hasNorthStar && hasMlu && !hasLitRzc) {
+        addIssue({
+          code: 'LOA RTE',
+          severity: 'error',
+          title: 'KDAL 航路走廊与 STAR 不匹配 (MLU)',
+          detail: 'ZME-ZFW LOA：经 MLU 走廊飞往 KDAL 须使用 MNNDO#(北) 或 REDDN#(南) STAR，而非 CRIKT#/HIBIL#。',
+          sopRef: 'ZME-ZFW LOA',
+        });
+      } else if (hasSouthStar && hasLitRzc && !hasMlu) {
+        addIssue({
+          code: 'LOA RTE',
+          severity: 'error',
+          title: 'KDAL 航路走廊与 STAR 不匹配 (LIT/RZC)',
+          detail: 'ZME-ZFW LOA：经 LIT/RZC 走廊飞往 KDAL 须使用 CRIKT#(北) 或 HIBIL#(南) STAR，而非 MNNDO#/REDDN#。',
+          sopRef: 'ZME-ZFW LOA',
+        });
+      }
+    }
+    return 'ZFW LOA: LIT/RZC → CRIKT(N)/HIBIL(S) · MLU → MNNDO(N)/REDDN(S)';
+  }
+
+  if (destIcao === 'KMLU') {
+    return 'ZFW LOA: MLU 31 DME AOB 13,000';
+  }
+
+  if (destIcao === 'KTXK') {
+    return 'ZFW LOA: 过界 @ 6,000';
+  }
+
+  if (destIcao === 'KSHV' || destIcao === 'KDTN') {
+    checkAltCap(28_000, 'ZME-ZFW LOA', '过界 @ FL280');
+    return 'ZFW LOA: 过界 @ FL280';
+  }
+
+  return null;
+};
+
+/**
+ * SOP 3-1-1.b + 4-1-4 + 4-1-5 + MEM Departure Reference runway selection.
  * Standard active departing runways (4-1-4):
  *  - NORTH: 36L (WEST side) & 36C (EAST side)
- *  - SOUTH: 18R (WEST side) & 18C (EAST side)
+ *  - SOUTH: 18R (WEST side) & 18C (EAST side + OLEMS#/SONEI per MEM Departure Ref Page 2)
  * High-volume eligible runways by direction of flight (3-1-1.b):
  *  - NORTH: 36L/18R, 36C, 36R/18L
  *  - SOUTH: 36L/18R, 18C, 36R/18L
@@ -1092,6 +1588,7 @@ const runwaysForDirection = (
   flow: KmemFlow,
   side: KmemSide,
   sector: KmemSector,
+  preferredSouthRunway?: '18C' | '18R',
 ): { assigned: string; eligible: readonly string[] } => {
   if (flow === 'north') {
     const assigned = side === 'WEST' ? '36L' : '36C';
@@ -1100,12 +1597,15 @@ const runwaysForDirection = (
     if (sector === 'NORTH') return { assigned, eligible: side === 'WEST' ? ['36L', '36C', '36R'] : ['36C', '36R', '36L'] };
     return { assigned, eligible: ['36L', '36R'] };
   }
-  const assigned = side === 'WEST' ? '18R' : '18C';
+  const assigned = preferredSouthRunway ?? (side === 'WEST' ? '18R' : '18C');
   if (sector === 'WEST') return { assigned, eligible: ['18R'] };
   if (sector === 'EAST') return { assigned, eligible: ['18C', '18L'] };
-  // 3-1-1.b.i lists 18R & 18L for NORTH in SOUTH flow; 4-1-4.b & 4-1-5 also depart EAST-side RIBBZ from 18C.
+  // 3-1-1.b.i lists 18R & 18L for NORTH in SOUTH flow; 4-1-4.b & 4-1-5 also depart EAST-side RIBZZ from 18C.
   if (sector === 'NORTH') return { assigned, eligible: side === 'WEST' ? ['18R', '18L'] : ['18C', '18L', '18R'] };
-  return { assigned, eligible: ['18R', '18C', '18L'] };
+  return {
+    assigned,
+    eligible: assigned === '18C' ? ['18C', '18R', '18L'] : ['18R', '18C', '18L'],
+  };
 };
 
 export interface KmemCheckInput {
@@ -1170,6 +1670,7 @@ const buildClearanceText = (params: {
   firstToken: string;
   initialHeading: string | null;
   headingMode: KmemHeadingMode | null;
+  rnavInitialFix: string | null;
   initialAltitudeFt: number;
   patternAltitudeFt: number;
   filedAltFt: number | null;
@@ -1225,7 +1726,12 @@ const buildClearanceText = (params: {
       ? `, expect ${formatAltShort(params.filedAltFt)} 10 min after dep`
       : '';
 
-  return `${cs}, cleared to ${dest}, ${routePart}. ${hdgPart}Maintain ${params.initialAltitudeFt.toLocaleString()}${expectPart}. ${sqk}`;
+  const takeoffCue =
+    params.headingMode === 'rnav' && params.rnavInitialFix
+      ? ` (TWR: RNAV to ${params.rnavInitialFix})`
+      : '';
+
+  return `${cs}, cleared to ${dest}, ${routePart}. ${hdgPart}Maintain ${params.initialAltitudeFt.toLocaleString()}${expectPart}. ${sqk}${takeoffCue}`;
 };
 
 /* ------------------------------------------------------------------ *
@@ -1597,7 +2103,8 @@ export const analyzeKmemDeparture = (
     }
   }
 
-  // 7. FAA 7110.65 / 14 CFR 91.179 & 91.159 / SOP 4-1-2 Cruising Altitude & Hemispherical Rule
+  // 7. FAA 7110.65 / 14 CFR 91.179 & 91.159 / ZME Ref Card Hemispherical Rule & External LOAs
+  const memHemisphereOverride = KMEM_HEMISPHERE_OVERRIDES[destIcao];
   collectCruisingAltitudeIssues({
     filedAltFt,
     isVfr,
@@ -1606,7 +2113,20 @@ export const analyzeKmemDeparture = (
     destBearing,
     destDistNm,
     magVarWestDeg: KMEM_MAG_VAR_WEST,
+    forcedEastbound: memHemisphereOverride ? memHemisphereOverride.eastbound : null,
     vfrMinAglRefFt: 3500,
+    addIssue,
+  });
+
+  const loaNote = collectZmeLoaIssues({
+    originIcao: KMEM_ICAO,
+    destIcao,
+    tokens,
+    filedAltFt,
+    isVfr,
+    isLocalIfr,
+    isTurbojet,
+    isNonRnav: hasExplicitNonRnavEquipment(filing),
     addIssue,
   });
 
@@ -1628,7 +2148,6 @@ export const analyzeKmemDeparture = (
             ? '220'
             : '140';
     } else {
-      gateGroup = flow === 'north' ? matchedSpec.northGroup : matchedSpec.southGroup;
       initialHeading = flow === 'north' ? matchedSpec.northHeading : matchedSpec.southHeading;
     }
   } else if (isLocalIfr) {
@@ -1682,12 +2201,35 @@ export const analyzeKmemDeparture = (
         ? 'rnav'
         : 'assigned';
 
+  // MEM Departure Reference Page 2: OLEMS# / SONEI (and SE bearing 150°–172° fallback) prefers 18C in South ops.
+  const preferredSouthRunway: '18C' | '18R' | undefined =
+    matchedSpec?.preferredSouthRunway ??
+    (!matchedSpec && destBearing !== null && destBearing >= 150 && destBearing < 172 ? '18C' : undefined);
+
   let assignedRunway: string | null = null;
   let eligibleRunways: readonly string[] = [];
   if (side && sector) {
-    const rwyPlan = runwaysForDirection(flow, side, sector);
+    const rwyPlan = runwaysForDirection(flow, side, sector, preferredSouthRunway);
     assignedRunway = rwyPlan.assigned;
     eligibleRunways = rwyPlan.eligible;
+  }
+
+  const rnavInitialFix =
+    headingMode === 'rnav' && matchedSpec
+      ? flow === 'north'
+        ? matchedSpec.northGroup
+        : assignedRunway === '18R'
+          ? matchedSpec.southFix18R
+          : matchedSpec.southFix18LC
+      : null;
+
+  if (matchedSpec && isTurbojet) {
+    gateGroup =
+      flow === 'north'
+        ? matchedSpec.northGroup
+        : assignedRunway === '18R'
+          ? matchedSpec.southFix18R
+          : matchedSpec.southFix18LC;
   }
 
   const localSector = getKmemLocalSector(assignedRunway);
@@ -1715,6 +2257,7 @@ export const analyzeKmemDeparture = (
     firstToken,
     initialHeading,
     headingMode,
+    rnavInitialFix,
     initialAltitudeFt: effectiveInitialAlt,
     patternAltitudeFt,
     filedAltFt,
@@ -1747,10 +2290,12 @@ export const analyzeKmemDeparture = (
     localSector,
     initialHeading,
     headingMode,
+    rnavInitialFix,
     initialAltitudeFt: effectiveInitialAlt,
     patternAltitudeFt,
     airspaceNote: 'LC SFC–2000',
     pdcRef: '2-1-4 vTDLS',
+    loaNote,
     clearanceText,
     issues,
     highestSeverity,

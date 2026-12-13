@@ -3,6 +3,7 @@ import { distanceNm, isUnitedStatesAirport } from './vatsim';
 import {
   angularDiffDeg,
   collectCruisingAltitudeIssues,
+  collectZmeLoaIssues,
   formatAltShort,
   hasExplicitNonRnavEquipment,
   initialBearingDeg,
@@ -25,8 +26,9 @@ import type {
 } from './kmem';
 
 /* ------------------------------------------------------------------ *
- * KBNA (Nashville Intl) ATCT/TRACON SOP V2.6/2.7 — Departure Route
- * Check & Runway Assignment Engine (supplemented with CIFP 2611)
+ * KBNA (Nashville Intl) ATCT/TRACON SOP V2.6/2.7 + ZME Reference Card
+ * — Departure Route Check, External LOA & Runway Assignment Engine
+ * (supplemented with CIFP 2611)
  * ------------------------------------------------------------------ */
 
 export const KBNA_ICAO = 'KBNA';
@@ -48,6 +50,8 @@ interface KbnaSidSpec {
   initFix02: string;
   /** SOP 4-1-5 & CIFP 2611 initial RNAV waypoint for RWY 20L/20C/20R */
   initFix20: string;
+  /** ZME Ref Card & CIFP 2611 resume waypoint after RWY 13/31 vectors */
+  rwy1331Fix: string;
   /** SOP 4-1-5.b DTA heading for jets not flying RNAV SID on RWY 02L/02C/02R */
   dta02: string;
   /** SOP 4-1-5.a DTA heading for jets not flying RNAV SID on RWY 20L/20C/20R */
@@ -57,7 +61,7 @@ interface KbnaSidSpec {
   straight31Heading?: string;
 }
 
-/** All 9 KBNA RNAV SIDs (BNA ATCT/TRACON SOP V2.6 3-1-3.d & 4-1-5 + CIFP 2611). */
+/** All 9 KBNA RNAV SIDs (BNA ATCT/TRACON SOP V2.6 3-1-3.d & 4-1-5 + ZME Ref Card + CIFP 2611). */
 const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
   // DRW — Departure Radar West (119.350) -> 02L (NORTH) / 20R (SOUTH)
   {
@@ -71,6 +75,7 @@ const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
     side: 'WEST',
     initFix02: 'JATII',
     initFix20: 'BUBYY',
+    rwy1331Fix: 'KNNGG',
     dta02: '020',
     dta20: '250',
     straight31Heading: '050',
@@ -86,6 +91,7 @@ const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
     side: 'WEST',
     initFix02: 'JATII',
     initFix20: 'BUBYY',
+    rwy1331Fix: 'CERAH',
     dta02: '020',
     dta20: '250',
     straight31Heading: '050',
@@ -101,6 +107,7 @@ const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
     side: 'WEST',
     initFix02: 'FRNCS',
     initFix20: 'BUBYY',
+    rwy1331Fix: 'KELLO',
     dta02: '345',
     dta20: '250',
     northNote: '345 HDG: RWY HDG TO 3NM (4-1-5.b)',
@@ -116,6 +123,7 @@ const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
     side: 'WEST',
     initFix02: 'FRNCS',
     initFix20: 'BUBYY',
+    rwy1331Fix: 'BGDDY',
     dta02: '345',
     dta20: '250',
     northNote: '345 HDG: RWY HDG TO 3NM (4-1-5.b)',
@@ -131,6 +139,7 @@ const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
     side: 'WEST',
     initFix02: 'FRNCS',
     initFix20: 'DIXII',
+    rwy1331Fix: 'GRCHN',
     dta02: '345',
     dta20: '200',
     northNote: '345 HDG: RWY HDG TO 3NM (4-1-5.b)',
@@ -148,6 +157,7 @@ const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
     side: 'EAST',
     initFix02: 'SHWIT',
     initFix20: 'FIDLL',
+    rwy1331Fix: 'OZCAR',
     dta02: '055',
     dta20: '160',
   },
@@ -162,6 +172,7 @@ const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
     side: 'EAST',
     initFix02: 'SHWIT',
     initFix20: 'FIDLL',
+    rwy1331Fix: 'SAAMY',
     dta02: '055',
     dta20: '160',
   },
@@ -176,6 +187,7 @@ const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
     side: 'EAST',
     initFix02: 'SHWIT',
     initFix20: 'DIXII',
+    rwy1331Fix: 'RORRY',
     dta02: '055',
     dta20: '200',
     southNote: 'DRE POINT OUT REQ (4-1-5.a.v)',
@@ -192,6 +204,7 @@ const KBNA_RNAV_SIDS: readonly KbnaSidSpec[] = [
     side: 'EAST',
     initFix02: 'SHWIT',
     initFix20: 'DIXII',
+    rwy1331Fix: 'FLAME',
     dta02: '055',
     dta20: '200',
     southNote: 'DRE POINT OUT REQ (4-1-5.a.v)',
@@ -315,11 +328,11 @@ export const normalizeKbnaRunway = (runway: string | null | undefined): string =
   return clean;
 };
 
-/** SOP 4-1-5: Resolve KBNA heading dynamically when Box 12 is 02s, 20s, 13, or 31. */
+/** SOP 4-1-5 + ZME Ref Card: Resolve KBNA heading & RWY 13/31 resume fix dynamically. */
 export const resolveKbnaHeading = (
   check: KmemDepartureCheck,
   activeRunway?: string | null,
-): { heading: string | null; rnavInitialFix: string | null } => {
+): { heading: string | null; rnavInitialFix: string | null; note: string | null } => {
   const rwy = normalizeKbnaRunway(activeRunway || check.assignedRunway);
   const spec = check.currentProcedure
     ? KBNA_SID_BY_KEY.get(check.currentProcedure.replace(/\d$/, '')) ?? null
@@ -327,14 +340,15 @@ export const resolveKbnaHeading = (
   const isEast = check.side === 'EAST';
 
   if (rwy === '13') {
-    // SOP 4-1-5.c: RWY 13 -> DRE 110/150/180, DRW 260 (all RNAV SIDs vector off RWY 13)
+    // SOP 4-1-5.c + ZME Ref Card: RWY 13 -> DRE 110/150/180, DRW 260 (RH / vectors to resume waypoint)
     return {
       heading: isEast ? '110 / 150 / 180' : '260',
       rnavInitialFix: null,
+      note: spec ? `RWY 13: RH/引导接入 ${spec.rwy1331Fix} (ZME Ref)` : null,
     };
   }
   if (rwy === '31') {
-    // SOP 4-1-5.d/e: RWY 31 -> DRW 1 DME 280, DRE 050 (straight-31 exceptions noted)
+    // SOP 4-1-5.d/e + ZME Ref Card: RWY 31 -> DRW 1 DME 280, DRE 050 (RH / vectors to resume waypoint)
     const base = isEast ? '050' : '1 DME 280';
     const heading =
       spec?.straight31Heading && spec.straight31Heading !== base
@@ -343,27 +357,31 @@ export const resolveKbnaHeading = (
     return {
       heading,
       rnavInitialFix: null,
+      note: spec ? `RWY 31: RH/引导接入 ${spec.rwy1331Fix} (ZME Ref)` : null,
     };
   }
   if (rwy.startsWith('02')) {
     return {
       heading: spec ? spec.dta02 : isEast ? '055' : check.sector === 'NORTH' ? '020' : '345',
       rnavInitialFix: check.headingMode === 'rnav' && spec ? spec.initFix02 : null,
+      note: null,
     };
   }
   if (rwy.startsWith('20')) {
     return {
       heading: spec ? spec.dta20 : isEast ? '160' : '250',
       rnavInitialFix: check.headingMode === 'rnav' && spec ? spec.initFix20 : null,
+      note: null,
     };
   }
   return {
     heading: check.initialHeading,
     rnavInitialFix: check.rnavInitialFix ?? null,
+    note: null,
   };
 };
 
-/** SOP 4-1-4 / 4-2-1.c / 5-1-1.c / 5-2-2.c / 5-2-6 arrival reference for KBNA arrivals. */
+/** SOP 4-1-4 / 4-2-1.c / 5-1-1.c / 5-2-2.c / 5-2-6 + ZME Ref Card arrival reference for KBNA arrivals. */
 export const analyzeKbnaArrival = (flow: KmemFlow): KmemArrivalCrdaCheck => ({
   applicable: true,
   flow,
@@ -372,8 +390,8 @@ export const analyzeKbnaArrival = (flow: KmemFlow): KmemArrivalCrdaCheck => ({
   statusLabel: flow === 'north' ? '02L/02C/02R (2.5NM)' : '20R/20L (2.5NM)',
   reason:
     flow === 'north'
-      ? 'FRW 133.0: 02L/02C · FRE 124.75: 02R · 2.5NM 间隔批准 · 13/31 落场需协调塔台 (5-1-1.c)'
-      : 'FRW 133.0: 20R · FRE 124.75: 20L · 2.5NM 间隔批准 · 13/31 落场需协调塔台 (5-1-1.c)',
+      ? 'FRW 133.0: 02L/02C · FRE 124.75: 02R · 2.5NM 间隔批准 · 13/31 落场需协调塔台 (5-1-1.c) · ZME Ref: 喷气 DESCEND VIA (CHSNE3/PASLY5/RYYMN3/SWFFT3), 涡桨 DCT KBNA @ 7000/8000, 活塞 @ 5000/6000'
+      : 'FRW 133.0: 20R · FRE 124.75: 20L (CALM) · 2.5NM 间隔批准 · 13/31 落场需协调塔台 (5-1-1.c) · ZME Ref: 喷气 DESCEND VIA (CHSNE3/PASLY5/RYYMN3/SWFFT3), 涡桨 DCT KBNA @ 7000/8000, 活塞 @ 5000/6000',
   warnRunways: ['13', '31'],
 });
 
@@ -447,15 +465,29 @@ const buildKbnaClearanceText = (params: {
 
   let altPart: string;
   if (params.climbViaSid === 'full') {
-    altPart = 'Climb via SID';
+    const expectPart =
+      params.filedAltFt !== null && params.filedAltFt > 15_000
+        ? `, expect ${formatAltShort(params.filedAltFt)} 10 min after dep`
+        : '';
+    altPart = `Climb via SID${expectPart}`;
   } else if (params.climbViaSid === 'except-4000') {
-    altPart = 'Climb via SID except maintain 4,000';
+    const expectPart =
+      params.filedAltFt !== null && params.filedAltFt > 4000
+        ? `, expect ${formatAltShort(params.filedAltFt)} 10 min after dep`
+        : '';
+    altPart = `Climb via SID except maintain 4,000${expectPart}`;
   } else {
+    const hdgPrefix =
+      params.procedureKind === 'nashv'
+        ? params.initialHeading
+          ? `Fly heading ${params.initialHeading}, `
+          : 'Fly assigned heading, '
+        : '';
     const expectPart =
       params.filedAltFt !== null && params.filedAltFt > params.initialAltitudeFt
         ? `, expect ${formatAltShort(params.filedAltFt)} 10 min after dep`
         : '';
-    altPart = `Maintain ${params.initialAltitudeFt.toLocaleString()}${expectPart}`;
+    altPart = `${hdgPrefix}Maintain ${params.initialAltitudeFt.toLocaleString()}${expectPart}`;
   }
 
   const takeoffCue =
@@ -753,7 +785,7 @@ export const analyzeKbnaDeparture = (
     }
   }
 
-  // 5. FAA 7110.65 / 14 CFR 91.179 & 91.159 / SOP 4-1-2 Cruising Altitude & Hemispherical Rule
+  // 5. FAA 7110.65 / 14 CFR 91.179 & 91.159 / SOP 4-1-2 Cruising Altitude & ZME External LOAs
   collectCruisingAltitudeIssues({
     filedAltFt,
     isVfr,
@@ -763,6 +795,18 @@ export const analyzeKbnaDeparture = (
     destDistNm,
     magVarWestDeg: KBNA_MAG_VAR_WEST,
     vfrMinAglRefFt: 3600,
+    addIssue,
+  });
+
+  const loaNote = collectZmeLoaIssues({
+    originIcao: KBNA_ICAO,
+    destIcao,
+    tokens,
+    filedAltFt,
+    isVfr,
+    isLocalIfr,
+    isTurbojet,
+    isNonRnav: hasExplicitNonRnavEquipment(filing),
     addIssue,
   });
 
@@ -911,6 +955,7 @@ export const analyzeKbnaDeparture = (
     airspaceNote: 'LC DEP 4000 / ARR 2000',
     pdcRef: '2-1-3 vTDLS',
     proceduralNote,
+    loaNote,
     clearanceText,
     issues,
     highestSeverity: issues[0]?.severity ?? null,

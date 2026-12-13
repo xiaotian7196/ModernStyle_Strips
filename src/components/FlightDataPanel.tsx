@@ -188,7 +188,7 @@ export function FlightDataPanel({
                               <dt>{kmemCheck.airportIcao ?? 'KMEM'} INIT HDG / ALT</dt>
                               <dd>
                                 {kmemCheck.rnavInitialFix
-                                  ? `RNAV to ${kmemCheck.rnavInitialFix} (DTA ${kmemCheck.initialHeading ?? '—'})`
+                                  ? `RNAV to ${kmemCheck.rnavInitialFix} (${kmemCheck.airportIcao === 'KBNA' ? 'DTA' : 'DCA'} ${kmemCheck.initialHeading ?? '—'})`
                                   : kmemCheck.initialHeading
                                     ? kmemCheck.headingMode === 'rnav'
                                       ? `RNAV (DCA ${kmemCheck.initialHeading})`
@@ -202,6 +202,12 @@ export function FlightDataPanel({
                                     : `${kmemCheck.initialAltitudeFt} FT${kmemCheck.isTurbojet ? '' : ` (PAT ${kmemCheck.patternAltitudeFt} FT)`}`}
                               </dd>
                             </div>
+                            {kmemCheck.loaNote && (
+                              <div>
+                                <dt>EXTERNAL LOA</dt>
+                                <dd>{kmemCheck.loaNote}</dd>
+                              </div>
+                            )}
                             <div>
                               <dt>{kmemCheck.airportIcao ?? 'KMEM'} ROUTE CHECK</dt>
                               <dd>

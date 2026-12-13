@@ -62,12 +62,18 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onResize);
-    window.addEventListener('scroll', onScroll, true);
+    // Defer scroll listener by one frame so focus-induced rack scroll on click doesn't close the popover.
+    let scrollArmed = false;
+    const rafId = window.requestAnimationFrame(() => {
+      scrollArmed = true;
+      window.addEventListener('scroll', onScroll, true);
+    });
     return () => {
+      window.cancelAnimationFrame(rafId);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('scroll', onScroll, true);
+      if (scrollArmed) window.removeEventListener('scroll', onScroll, true);
     };
   }, [open]);
 
@@ -82,12 +88,17 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
   const effectiveRunway = activeRunway?.trim() || check.assignedRunway;
   const kbnaResolved = isKbna ? resolveKbnaHeading(check, effectiveRunway) : null;
   const kfsmResolved = isKfsm ? resolveKfsmHeading(check, effectiveRunway) : null;
+  const kmemResolved = !isKbna && !isKfsm ? resolveKmemHeading(check, effectiveRunway) : null;
   const resolvedHeading = isKbna
     ? kbnaResolved?.heading ?? null
     : isKfsm
       ? kfsmResolved?.heading ?? null
-      : resolveKmemHeading(check, effectiveRunway);
-  const rnavInitialFix = isKbna ? kbnaResolved?.rnavInitialFix ?? null : null;
+      : kmemResolved?.heading ?? null;
+  const rnavInitialFix = isKbna
+    ? kbnaResolved?.rnavInitialFix ?? null
+    : !isKfsm
+      ? kmemResolved?.rnavInitialFix ?? null
+      : null;
   const localSector =
     (isKbna
       ? getKbnaLocalSector(effectiveRunway)
@@ -105,16 +116,23 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
           : resolvedHeading
       : isKfsm
         ? resolvedHeading
-        : check.headingMode === 'rnav'
-          ? `RNAV (DCA ${resolvedHeading})`
-          : resolvedHeading;
+        : rnavInitialFix
+          ? `RNAV to ${rnavInitialFix} (DCA ${resolvedHeading})`
+          : resolvedHeading === 'RWY HDG'
+            ? 'RWY HDG'
+            : check.headingMode === 'rnav'
+              ? `RNAV (DCA ${resolvedHeading})`
+              : resolvedHeading;
 
   const proceduralNote = isKfsm
     ? kfsmResolved?.note ?? check.proceduralNote ?? null
-    : check.proceduralNote &&
+    : isKbna
+      ? kbnaResolved?.note ??
+        (check.proceduralNote &&
         (!check.proceduralNote.startsWith('345 HDG') || resolvedHeading === '345')
-      ? check.proceduralNote
-      : null;
+          ? check.proceduralNote
+          : null)
+      : kmemResolved?.note ?? check.proceduralNote ?? null;
 
   const kfsmFlowLabel =
     check.flow === 'west'
@@ -269,7 +287,7 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
                 </dd>
               </div>
               <div>
-                <dt>{isKbna ? 'RNAV / DTA HDG' : isKfsm ? 'CORRIDOR HDG' : 'INIT HDG'}</dt>
+                <dt>{isKbna ? 'RNAV / DTA HDG' : isKfsm ? 'CORRIDOR HDG' : 'RNAV / DCA HDG'}</dt>
                 <dd>
                   {headingDisplay}
                   {proceduralNote && <small> · {proceduralNote}</small>}
@@ -298,6 +316,12 @@ export function KmemRouteAlert({ check, callsign, route, activeRunway }: Props) 
                   )}
                 </dd>
               </div>
+              {check.loaNote && (
+                <div className="kmem-popover__sop-wide">
+                  <dt>EXTERNAL LOA</dt>
+                  <dd>{check.loaNote}</dd>
+                </div>
+              )}
             </dl>
           </div>,
           document.body,
